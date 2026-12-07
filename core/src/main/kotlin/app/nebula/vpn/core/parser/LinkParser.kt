@@ -6,6 +6,7 @@ import app.nebula.vpn.core.model.Result
 import app.nebula.vpn.core.model.TlsConfig
 import app.nebula.vpn.core.model.TransportConfig
 import app.nebula.vpn.core.model.TransportType
+import app.nebula.vpn.core.model.WireGuardConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -129,6 +130,9 @@ object LinkParser {
             trimmed.startsWith("ss://", ignoreCase = true) -> parseShadowsocks(trimmed)
             trimmed.startsWith("hy2://", ignoreCase = true) || trimmed.startsWith("hysteria2://", ignoreCase = true) -> parseHysteria2(trimmed)
             trimmed.startsWith("tuic://", ignoreCase = true) -> parseTuic(trimmed)
+            trimmed.startsWith("wireguard://", ignoreCase = true) || trimmed.startsWith("wg://", ignoreCase = true) -> parseWireGuard(trimmed)
+            trimmed.startsWith("socks://", ignoreCase = true) || trimmed.startsWith("socks5://", ignoreCase = true) -> parseSocks(trimmed)
+            trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true) -> parseHttpProxy(trimmed)
             else -> Result.Error(IllegalArgumentException("Unsupported link scheme in: $trimmed"))
         }
     } catch (e: Exception) {
@@ -489,6 +493,11 @@ object LinkParser {
             listOf("h3")
         }
 
+        val obfs = uri.getQueryParameter("obfs") ?: ""
+        val obfsPassword = uri.getQueryParameter("obfs-password", "obfs_password", "obfsPassword") ?: ""
+        val upMbps = uri.getQueryParameter("upmbps", "up", "up_mbps")?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+        val downMbps = uri.getQueryParameter("downmbps", "down", "down_mbps")?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+
         val profile = ProxyProfile(
             id = UUID.randomUUID().toString(),
             name = name,
@@ -496,6 +505,10 @@ object LinkParser {
             server = host,
             port = port,
             authSecret = password,
+            encryption = obfs,
+            obfsPassword = obfsPassword,
+            upMbps = upMbps,
+            downMbps = downMbps,
             tls = TlsConfig(
                 enabled = true,
                 serverName = sni,
@@ -505,6 +518,103 @@ object LinkParser {
             )
         )
         return Result.Success(profile)
+    }
+
+    private fun parseWireGuard(link: String): Result<ProxyProfile> {
+        val uri = SimpleUri.parse(link)
+        val host = uri.host
+        val port = if (uri.port > 0) uri.port else 51820
+        if (host.isBlank() || port !in 1..65535) {
+            return Result.Error(IllegalArgumentException("Invalid WireGuard server endpoint: host='$host', port=$port"))
+        }
+        val privateKey = uri.userInfo.ifBlank {
+            uri.getQueryParameter("privatekey", "private_key", "private-key", "secretkey") ?: ""
+        }
+        val peerPublicKey = uri.getQueryParameter("publickey", "public_key", "public-key", "peer_public_key", "pbk") ?: ""
+        val rawAddresses = uri.getQueryParameter("address", "addresses", "local_address", "ip") ?: "10.0.0.2/32"
+        val addresses = rawAddresses.split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { addr -> if ("/" in addr) addr else if (":" in addr) "$addr/128" else "$addr/32" }
+        val preSharedKey = uri.getQueryParameter("presharedkey", "pre_shared_key", "psk") ?: ""
+        val reserved = uri.getQueryParameter("reserved")
+            ?.split(",")
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            ?.take(3)
+            ?: emptyList()
+        val mtu = uri.getQueryParameter("mtu")?.toIntOrNull()?.coerceIn(1200, 1500) ?: 1280
+        val name = decodeFragment(uri.fragment, "WG-$host:$port")
+
+        return Result.Success(
+            ProxyProfile(
+                id = UUID.randomUUID().toString(),
+                name = name,
+                protocol = ProtocolType.WIREGUARD,
+                server = host,
+                port = port,
+                authSecret = privateKey,
+                wireGuard = WireGuardConfig(
+                    localAddresses = addresses,
+                    peerPublicKey = peerPublicKey,
+                    preSharedKey = preSharedKey,
+                    reserved = reserved,
+                    mtu = mtu
+                )
+            )
+        )
+    }
+
+    private fun parseSocks(link: String): Result<ProxyProfile> {
+        val uri = SimpleUri.parse(link)
+        val host = uri.host
+        val port = if (uri.port > 0) uri.port else 1080
+        if (host.isBlank() || port !in 1..65535) {
+            return Result.Error(IllegalArgumentException("Invalid SOCKS server endpoint: host='$host', port=$port"))
+        }
+        var auth = uri.userInfo
+        if (auth.isNotEmpty() && !auth.contains(":")) {
+            try {
+                val decoded = String(Base64.getDecoder().decode(auth), Charsets.UTF_8)
+                if (decoded.contains(":")) auth = decoded
+            } catch (_: Exception) {}
+        }
+        val name = decodeFragment(uri.fragment, "SOCKS5-$host:$port")
+        return Result.Success(
+            ProxyProfile(
+                id = UUID.randomUUID().toString(),
+                name = name,
+                protocol = ProtocolType.SOCKS,
+                server = host,
+                port = port,
+                authSecret = auth
+            )
+        )
+    }
+
+    private fun parseHttpProxy(link: String): Result<ProxyProfile> {
+        val uri = SimpleUri.parse(link)
+        val host = uri.host
+        val isHttps = link.trim().startsWith("https://", ignoreCase = true)
+        val port = if (uri.port > 0) uri.port else if (isHttps) 443 else 8080
+        if (host.isBlank() || port !in 1..65535) {
+            return Result.Error(IllegalArgumentException("Invalid HTTP proxy endpoint: host='$host', port=$port"))
+        }
+        val name = decodeFragment(uri.fragment, "HTTP-$host:$port")
+        return Result.Success(
+            ProxyProfile(
+                id = UUID.randomUUID().toString(),
+                name = name,
+                protocol = ProtocolType.HTTP,
+                server = host,
+                port = port,
+                authSecret = uri.userInfo,
+                tls = TlsConfig(
+                    enabled = isHttps,
+                    serverName = uri.getQueryParameter("sni") ?: host,
+                    insecure = isAllowInsecure(uri)
+                )
+            )
+        )
     }
 
     private fun parseTuic(link: String): Result<ProxyProfile> {

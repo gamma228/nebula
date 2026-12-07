@@ -7,10 +7,19 @@ import android.os.Process
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.nebula.vpn.core.clash.ActiveConnection
+import app.nebula.vpn.core.demo.DemoModeManager
+import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.PowerProfile
 import app.nebula.vpn.core.model.ProxyProfile
+import app.nebula.vpn.core.proxy.LatencyTester
+import app.nebula.vpn.core.proxy.ProbeMethod
+import app.nebula.vpn.core.proxy.ProxyCore
+import app.nebula.vpn.core.proxy.ServerTestState
+import app.nebula.vpn.data.repository.ConnectionsRepository
 import app.nebula.vpn.data.repository.ProfileRepository
 import app.nebula.vpn.data.repository.SettingsRepository
+import app.nebula.vpn.data.repository.VpnRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -20,20 +29,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.net.InetSocketAddress
-import java.net.Socket
 import javax.inject.Inject
-
-data class ConnectionItem(
-    val id: String,
-    val destination: String,
-    val protocol: String,
-    val outbound: String,
-    val uptimeSeconds: Long
-)
 
 data class BatteryReport(
     val elapsedCpuTimeMs: Long,
@@ -51,8 +52,92 @@ data class BatteryReport(
 class ToolsViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val settingsRepository: SettingsRepository,
+    private val appTrafficTracker: app.nebula.vpn.core.diagnostics.AppTrafficTracker,
+    private val proxyCore: ProxyCore,
+    private val latencyTester: LatencyTester,
+    private val connectionsRepository: ConnectionsRepository,
+    private val vpnRepository: VpnRepository,
+    private val demoModeManager: DemoModeManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
+
+    private val _activeConnections = MutableStateFlow<List<ActiveConnection>>(emptyList())
+    val activeConnections: StateFlow<List<ActiveConnection>> = _activeConnections.asStateFlow()
+
+    val isVpnConnected: StateFlow<Boolean> = combine(
+        vpnRepository.connectionState,
+        demoModeManager.isDemoMode
+    ) { state, isDemo ->
+        !isDemo && state is ConnectionState.Connected
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun refreshConnections() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = connectionsRepository.fetchConnections()
+            _activeConnections.value = snap?.connections ?: emptyList()
+        }
+    }
+
+    fun closeConnection(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            connectionsRepository.closeConnection(id)
+            refreshConnections()
+        }
+    }
+
+    fun closeAllConnections() {
+        viewModelScope.launch(Dispatchers.IO) {
+            connectionsRepository.closeAllConnections()
+            _activeConnections.value = emptyList()
+        }
+    }
+
+    companion object {
+        const val MAX_BOUNDED_LOGS = 500
+    }
+
+    private val _isBatchPinging = MutableStateFlow(false)
+    val isBatchPinging: StateFlow<Boolean> = _isBatchPinging.asStateFlow()
+
+    private var clearedLogCountOffset: Int = 0
+
+    val isTrafficRecording: StateFlow<Boolean> = appTrafficTracker.isRecording
+    val trafficRemainingSeconds: StateFlow<Int> = appTrafficTracker.remainingSeconds
+    val appTrafficSummaries: StateFlow<List<app.nebula.vpn.core.diagnostics.AppTrafficSummary>> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.appTrafficSummaries,
+        appTrafficTracker.summaries
+    ) { isDemo, demoSummaries, realSummaries ->
+        if (isDemo) demoSummaries else realSummaries
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun startTrafficCapture(durationSeconds: Int = 60) {
+        if (demoModeManager.isDemoMode.value) return
+        appTrafficTracker.startCapture(durationSeconds)
+    }
+
+    fun stopTrafficCapture() {
+        appTrafficTracker.stopCapture()
+    }
+
+    fun exportTrafficCaptureReport(): String {
+        val list = appTrafficSummaries.value
+        if (list.isEmpty()) return "No app traffic captured yet. Tap 'Record 60s' and perform actions on phone or watch."
+        val sb = StringBuilder()
+        sb.appendLine("=== Nebula Traffic by App Diagnostic Report ===")
+        sb.appendLine("Captured Entries: ${list.size}")
+        sb.appendLine("Timestamp: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
+        sb.appendLine("--------------------------------------------------")
+        for (item in list) {
+            sb.appendLine("App: ${item.appLabel} (${item.packageName}, UID: ${item.uid})")
+            sb.appendLine("  Protocols: ${item.protocols.joinToString()}")
+            sb.appendLine("  Category: ${item.destinationCategory}")
+            sb.appendLine("  Outbound: ${item.outboundUsed} | Rule: ${item.ruleHit}")
+            sb.appendLine("  Result: ${item.result} | Packets: ${item.packetCount}")
+            sb.appendLine("--------------------------------------------------")
+        }
+        return sb.toString()
+    }
 
     val profiles: StateFlow<List<ProxyProfile>> = profileRepository.allProfiles.stateIn(
         viewModelScope,
@@ -60,15 +145,14 @@ class ToolsViewModel @Inject constructor(
         emptyList()
     )
 
-    private val _logs = MutableStateFlow<List<String>>(listOf(
-        "[INFO] sing-box core initialized",
-        "[INFO] DNS servers configured",
-        "[INFO] TUN interface ready"
-    ))
-    val logs: StateFlow<List<String>> = _logs.asStateFlow()
-
-    private val _activeConnections = MutableStateFlow<List<ConnectionItem>>(emptyList())
-    val activeConnections: StateFlow<List<ConnectionItem>> = _activeConnections.asStateFlow()
+    private val _realLogs = MutableStateFlow<List<String>>(emptyList())
+    val logs: StateFlow<List<String>> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.logs,
+        _realLogs
+    ) { isDemo, demoLogs, realLogs ->
+        if (isDemo) demoLogs else realLogs
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     @Volatile
     private var currentPowerProfile = PowerProfile.BALANCED
@@ -117,7 +201,28 @@ class ToolsViewModel @Inject constructor(
         reportTickerJob = viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
                 _batteryReport.value = buildReport()
-                delay(3000L) // Refresh every 3s only while tools screen is actually open
+                if (!demoModeManager.isDemoMode.value) {
+                    val rawLogs = try {
+                        proxyCore.getRecentLogs(MAX_BOUNDED_LOGS)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val trimmed = if (clearedLogCountOffset > 0 && rawLogs.size > clearedLogCountOffset) {
+                        rawLogs.drop(clearedLogCountOffset)
+                    } else if (clearedLogCountOffset > 0) {
+                        emptyList()
+                    } else {
+                        rawLogs
+                    }
+                    _realLogs.value = trimmed.takeLast(MAX_BOUNDED_LOGS)
+                    if (vpnRepository.connectionState.value is ConnectionState.Connected) {
+                        val snap = connectionsRepository.fetchConnections()
+                        _activeConnections.value = snap?.connections ?: emptyList()
+                    } else if (_activeConnections.value.isNotEmpty()) {
+                        _activeConnections.value = emptyList()
+                    }
+                }
+                delay(2000L) // Refresh every 2s only while tools screen is actually open
             }
         }
     }
@@ -193,32 +298,48 @@ class ToolsViewModel @Inject constructor(
         val minutes = (totalSec % 3600) / 60
         val seconds = totalSec % 60
         return if (hours > 0) {
-            String.format(java.util.Locale.US, "%dh %dm %ds", hours, minutes, seconds)
+            String.format(java.util.Locale.US, "%dh %dm", hours, minutes)
         } else if (minutes > 0) {
             String.format(java.util.Locale.US, "%dm %ds", minutes, seconds)
         } else {
-            String.format(java.util.Locale.US, "%ds (%d ms)", seconds, millis)
+            String.format(java.util.Locale.US, "%ds", seconds)
         }
     }
 
     fun clearLogs() {
-        _logs.value = emptyList()
+        clearedLogCountOffset = try {
+            proxyCore.getRecentLogs(MAX_BOUNDED_LOGS).size
+        } catch (_: Exception) {
+            0
+        }
+        _realLogs.value = emptyList()
     }
 
     fun batchPingAll() {
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.simulatePingInDemo()
+            return
+        }
+        if (_isBatchPinging.value) return
         viewModelScope.launch(Dispatchers.IO) {
-            val list = profiles.value
-            for (p in list) {
-                val start = System.currentTimeMillis()
-                try {
-                    val socket = Socket()
-                    socket.connect(InetSocketAddress(p.server, p.port), 2000)
-                    socket.close()
-                    val latency = System.currentTimeMillis() - start
-                    profileRepository.updatePing(p.id, latency)
-                } catch (e: Exception) {
-                    profileRepository.updatePing(p.id, -1)
+            _isBatchPinging.value = true
+            try {
+                val list = profiles.value
+                if (list.isEmpty()) return@launch
+                val method = when (settingsRepository.pingMode.first().uppercase()) {
+                    "HTTP" -> ProbeMethod.HTTP_GET
+                    "TLS" -> ProbeMethod.TLS_HANDSHAKE
+                    else -> ProbeMethod.TCP_HANDSHAKE
                 }
+                latencyTester.testBatch(list, method, forceRefresh = true)
+                val finalPings = latencyTester.progress.value.currentServerStates.mapValues { (_, state) ->
+                    if (state is ServerTestState.Ok) state.latencyMs else -1L
+                }
+                if (finalPings.isNotEmpty()) {
+                    profileRepository.updatePingsBatch(finalPings)
+                }
+            } finally {
+                _isBatchPinging.value = false
             }
         }
     }

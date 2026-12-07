@@ -278,7 +278,7 @@ object XrayJsonParser {
                         protocol = ProtocolType.SHADOWSOCKS,
                         server = address,
                         port = port,
-                        authSecret = "$method:$password",
+                        authSecret = password,
                         encryption = method
                     )
                 )

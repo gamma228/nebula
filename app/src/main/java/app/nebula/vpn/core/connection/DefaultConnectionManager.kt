@@ -2,7 +2,10 @@ package app.nebula.vpn.core.connection
 
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.TrafficStats
+import app.nebula.vpn.core.proxy.AddressValidator
+import app.nebula.vpn.core.proxy.ProfileValidationResult
 import app.nebula.vpn.core.proxy.ProxyCore
+import app.nebula.vpn.core.proxy.ProxyProfileValidator
 import app.nebula.vpn.data.repository.ProfileRepository
 import app.nebula.vpn.data.repository.SettingsRepository
 import app.nebula.vpn.vpn.ProxyVpnService
@@ -86,14 +89,23 @@ class DefaultConnectionManager @Inject constructor(
                         profileRepository.allProfiles.first().firstOrNull()
                     }
 
-                    if (profile == null) {
-                        _state.value = ConnectionState.Failed("No profile available")
-                        return@launch
+                    when (val validation = ProxyProfileValidator.validate(profile, allowDemo = false)) {
+                        is ProfileValidationResult.Invalid -> {
+                            android.util.Log.w("DefaultConnectionManager", "Connect rejected: ${validation.code} - ${validation.reason}")
+                            _state.value = ConnectionState.Failed(validation.reason)
+                            return@launch
+                        }
+                        ProfileValidationResult.Valid -> Unit
                     }
 
-                    activeProfileId = profile.id
-                    settingsRepository.setSelectedProfileId(profile.id)
-                    serviceController.startVpnService(profile.id)
+                    val validProfile = profile!!
+                    android.util.Log.i(
+                        "DefaultConnectionManager",
+                        "Starting VPN: engine=sing-box, protocol=${validProfile.protocol}, server=${AddressValidator.maskHost(validProfile.server)}:${validProfile.port}"
+                    )
+                    activeProfileId = validProfile.id
+                    settingsRepository.setSelectedProfileId(validProfile.id)
+                    serviceController.startVpnService(validProfile.id)
                 } catch (e: Exception) {
                     if (!_userRequestedDisconnect) {
                         _state.value = ConnectionState.Failed(e.message ?: "Connect failed")
@@ -142,14 +154,27 @@ class DefaultConnectionManager @Inject constructor(
         if (profileId == activeProfileId && _state.value is ConnectionState.Connected) {
             return
         }
-        val targetProfile = profileRepository.getProfileById(profileId) ?: return
-        activeProfileId = targetProfile.id
-        settingsRepository.setSelectedProfileId(targetProfile.id)
+        val targetProfile = profileRepository.getProfileById(profileId)
+        when (val validation = ProxyProfileValidator.validate(targetProfile, allowDemo = false)) {
+            is ProfileValidationResult.Invalid -> {
+                android.util.Log.w("DefaultConnectionManager", "Switch rejected: ${validation.code} - ${validation.reason}")
+                _state.value = ConnectionState.Failed(validation.reason)
+                return
+            }
+            ProfileValidationResult.Valid -> Unit
+        }
+
+        val validTarget = targetProfile!!
+        android.util.Log.i(
+            "DefaultConnectionManager",
+            "Switching VPN: engine=sing-box, protocol=${validTarget.protocol}, server=${AddressValidator.maskHost(validTarget.server)}:${validTarget.port}"
+        )
+        activeProfileId = validTarget.id
+        settingsRepository.setSelectedProfileId(validTarget.id)
+        _state.value = ConnectionState.Connecting
 
         try {
-            serviceController.switchVpnService(profileId)
-            val startT = if (connectionStartTime > 0L) connectionStartTime else System.currentTimeMillis()
-            _state.value = ConnectionState.Connected(targetProfile.name, startT)
+            serviceController.switchVpnService(validTarget.id)
         } catch (e: Exception) {
             if (!_userRequestedDisconnect) {
                 _state.value = ConnectionState.Failed(e.message ?: "Switch failed")
@@ -161,6 +186,14 @@ class DefaultConnectionManager @Inject constructor(
         val lastId = activeProfileId
         disconnect()
         connect(lastId)
+    }
+
+    override suspend fun reloadIfConnected() {
+        commandMutex.withLock {
+            if (_state.value is ConnectionState.Connected) {
+                runCatching { serviceController.reloadVpnService() }
+            }
+        }
     }
 
     override fun onServiceConnected(profileName: String, isDegraded: Boolean, warning: String?) {

@@ -1,6 +1,7 @@
 package app.nebula.vpn.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,12 +17,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,135 +35,224 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.desktop.i18n.DesktopStrings
 import app.nebula.vpn.desktop.state.DesktopAppState
 import app.nebula.vpn.desktop.state.NavScreen
+import app.nebula.vpn.desktop.theme.LocalDesktopSurfaceTokens
 
 @Composable
 fun Sidebar(state: DesktopAppState) {
     val connState by state.connectionState.collectAsState()
+    val selectedProfile by state.selectedProfile.collectAsState()
     val lang = state.currentLanguage
+    val tokens = LocalDesktopSurfaceTokens.current
 
-    Column(
-        modifier = Modifier
-            .width(220.dp)
-            .fillMaxHeight()
-            .background(
-                if (state.wallpaperBitmap != null) MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
-                else MaterialTheme.colorScheme.surface
-            )
-            .padding(vertical = 20.dp, horizontal = 12.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column {
-            // App Branding Header
+    Row(modifier = Modifier.fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .width(232.dp)
+                .fillMaxHeight()
+                .background(tokens.sidebarBackground)
+                .padding(vertical = 18.dp, horizontal = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                // Brand Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.secondary
+                                        )
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Security,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(11.dp))
+                        Column {
+                            Text(
+                                text = DesktopStrings.get("app_name", lang),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "v2.0.0 Desktop",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(
+                            onClick = { state.isMiniMode = true },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.CloseFullscreen,
+                                contentDescription = DesktopStrings.get("tray_mini_mode", lang),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                state.isAlwaysOnTop = !state.isAlwaysOnTop
+                                state.persistSettings(reloadTunnel = false)
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.PushPin,
+                                contentDescription = DesktopStrings.get("always_on_top", lang),
+                                tint = if (state.isAlwaysOnTop) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                // Navigation Items
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    NavItem(
+                        title = DesktopStrings.get("nav_home", lang),
+                        icon = Icons.Default.Security,
+                        isSelected = state.currentScreen == NavScreen.HOME,
+                        onClick = { state.currentScreen = NavScreen.HOME }
+                    )
+                    NavItem(
+                        title = DesktopStrings.get("nav_servers", lang),
+                        icon = Icons.Default.Dns,
+                        isSelected = state.currentScreen == NavScreen.SERVERS,
+                        onClick = { state.currentScreen = NavScreen.SERVERS }
+                    )
+                    NavItem(
+                        title = DesktopStrings.get("nav_routing", lang),
+                        icon = Icons.AutoMirrored.Filled.AltRoute,
+                        isSelected = state.currentScreen == NavScreen.ROUTING,
+                        onClick = { state.currentScreen = NavScreen.ROUTING }
+                    )
+                    NavItem(
+                        title = DesktopStrings.get("nav_tools", lang),
+                        icon = Icons.Default.Build,
+                        isSelected = state.currentScreen == NavScreen.TOOLS,
+                        onClick = { state.currentScreen = NavScreen.TOOLS }
+                    )
+                    NavItem(
+                        title = DesktopStrings.get("nav_settings", lang),
+                        icon = Icons.Default.Settings,
+                        isSelected = state.currentScreen == NavScreen.SETTINGS,
+                        onClick = { state.currentScreen = NavScreen.SETTINGS }
+                    )
+                }
+            }
+
+            // Bottom Live Status + Quick Toggle Card
+            val (statusText, statusColor) = when (connState) {
+                is ConnectionState.Connected -> DesktopStrings.get("status_connected", lang) to tokens.success
+                is ConnectionState.Connecting -> DesktopStrings.get("status_connecting", lang) to tokens.warning
+                is ConnectionState.Disconnecting -> DesktopStrings.get("status_disconnecting", lang) to tokens.warning
+                is ConnectionState.Failed -> DesktopStrings.get("status_failed", lang) to MaterialTheme.colorScheme.error
+                else -> DesktopStrings.get("status_disconnected", lang) to MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(13.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Column {
+                        Text(
+                            text = statusText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = selectedProfile?.name ?: DesktopStrings.get("no_server_selected", lang),
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primary),
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (connState.isConnected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surface
+                        )
+                        .border(1.dp, tokens.cardBorder, CircleShape)
+                        .clickable { state.toggleConnect() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Default.Security,
+                        Icons.Default.PowerSettingsNew,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = DesktopStrings.get("app_name", lang),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "v1.2.1 Desktop",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (connState.isConnected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
-
-            Spacer(Modifier.height(28.dp))
-
-            // Navigation Items
-            NavItem(
-                title = DesktopStrings.get("nav_home", lang),
-                icon = Icons.Default.Security,
-                isSelected = state.currentScreen == NavScreen.HOME,
-                onClick = { state.currentScreen = NavScreen.HOME }
-            )
-            NavItem(
-                title = DesktopStrings.get("nav_servers", lang),
-                icon = Icons.Default.Dns,
-                isSelected = state.currentScreen == NavScreen.SERVERS,
-                onClick = { state.currentScreen = NavScreen.SERVERS }
-            )
-            NavItem(
-                title = DesktopStrings.get("nav_routing", lang),
-                icon = Icons.Default.AltRoute,
-                isSelected = state.currentScreen == NavScreen.ROUTING,
-                onClick = { state.currentScreen = NavScreen.ROUTING }
-            )
-            NavItem(
-                title = DesktopStrings.get("nav_tools", lang),
-                icon = Icons.Default.Build,
-                isSelected = state.currentScreen == NavScreen.TOOLS,
-                onClick = { state.currentScreen = NavScreen.TOOLS }
-            )
-            NavItem(
-                title = DesktopStrings.get("nav_settings", lang),
-                icon = Icons.Default.Settings,
-                isSelected = state.currentScreen == NavScreen.SETTINGS,
-                onClick = { state.currentScreen = NavScreen.SETTINGS }
-            )
         }
 
-        // Bottom Connection Status Pill
-        val (statusText, statusColor) = when (connState) {
-            is ConnectionState.Connected -> DesktopStrings.get("status_connected", lang) to Color(0xFF00D084)
-            is ConnectionState.Connecting -> DesktopStrings.get("status_connecting", lang) to Color(0xFFFFB74D)
-            is ConnectionState.Disconnecting -> DesktopStrings.get("status_disconnecting", lang) to Color(0xFFFFB74D)
-            is ConnectionState.Failed -> DesktopStrings.get("status_failed", lang) to Color(0xFFFF5252)
-            else -> DesktopStrings.get("status_disconnected", lang) to MaterialTheme.colorScheme.onSurfaceVariant
-        }
-
+        // Crisp 1dp hairline separator
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(statusColor)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = statusText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(tokens.cardBorder)
+        )
     }
 }
 
@@ -169,8 +263,8 @@ private fun NavItem(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val bg = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent
-    val contentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val bg = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
+    val iconColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
         modifier = Modifier
@@ -178,21 +272,31 @@ private fun NavItem(
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+        )
+        Spacer(Modifier.width(9.dp))
         Icon(
             icon,
             contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(20.dp)
+            tint = iconColor,
+            modifier = Modifier.size(19.dp)
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = title,
-            fontSize = 14.sp,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            fontSize = 13.5.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

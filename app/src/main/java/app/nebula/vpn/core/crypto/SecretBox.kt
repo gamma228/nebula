@@ -115,8 +115,17 @@ object SecretBox {
     private fun deriveKeyFromPassword(password: CharArray, salt: ByteArray): SecretKey {
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         val spec = PBEKeySpec(password, salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
-        val tmp = factory.generateSecret(spec)
-        return SecretKeySpec(tmp.encoded, "AES")
+        try {
+            val tmp = factory.generateSecret(spec)
+            val encoded = tmp.encoded
+            try {
+                return SecretKeySpec(encoded, "AES")
+            } finally {
+                encoded.fill(0)
+            }
+        } finally {
+            spec.clearPassword()
+        }
     }
 
     private fun getOrCreateMasterKey(): SecretKey {

@@ -71,11 +71,11 @@ object SubscriptionInspector {
             var connection: HttpURLConnection? = null
             var responseCode = -1
             var responseMessage = ""
+            val initialUrl = HttpFetchGuard.validateInitialUrl(currentUrl)
+            val initialHost = initialUrl.host
 
             while (redirects < maxRedirects) {
-                val targetUrl = URI(currentUrl).toURL()
-                val port = if (targetUrl.port > 0) targetUrl.port else targetUrl.defaultPort
-                app.nebula.vpn.core.tor.NetworkPolicy.checkAllowed(targetUrl.host, port)
+                val targetUrl = if (redirects == 0) initialUrl else HttpFetchGuard.validateRedirectUrl(initialHost, currentUrl)
 
                 val conn = targetUrl.openConnection() as HttpURLConnection
                 conn.instanceFollowRedirects = false
@@ -145,8 +145,11 @@ object SubscriptionInspector {
                 connection.errorStream ?: connection.inputStream
             }
 
-            val rawBody = stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-            connection.disconnect()
+            val rawBody = try {
+                HttpFetchGuard.readBoundedUtf8(stream)
+            } finally {
+                connection.disconnect()
+            }
 
             val bodyBytes = rawBody.toByteArray(StandardCharsets.UTF_8).size
             val detectedFormat = detectFormat(rawBody)

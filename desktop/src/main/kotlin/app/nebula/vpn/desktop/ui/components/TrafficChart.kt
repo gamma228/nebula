@@ -44,11 +44,13 @@ fun TrafficChart(
     samples: List<SpeedSample>,
     currentDownBps: Long,
     currentUpBps: Long,
+    title: String = "Live Network Traffic",
+    peakLabel: String = "Peak",
     modifier: Modifier = Modifier
 ) {
     val downColor = MaterialTheme.colorScheme.primary
     val upColor = MaterialTheme.colorScheme.secondary
-    val gridColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
 
     // Calculate max value for auto-scaling
     val maxSpeed = max(
@@ -56,41 +58,46 @@ fun TrafficChart(
         samples.maxOfOrNull { max(it.downBps, it.upBps) } ?: 100 * 1024L
     )
 
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp)),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+    NebulaCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = 16.dp,
+        contentPadding = 16.dp
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            // Header with legend and current speeds
+        Column {
+            // Row 1: Title + Peak
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Live Network Traffic",
+                    text = title,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LegendItem(
-                        label = "Down: ${formatSpeed(currentDownBps)}",
-                        color = downColor
-                    )
-                    LegendItem(
-                        label = "Up: ${formatSpeed(currentUpBps)}",
-                        color = upColor
-                    )
-                    Text(
-                        text = "Peak: ${formatSpeed(maxSpeed)}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                    )
-                }
+                Text(
+                    text = "$peakLabel: ${formatSpeed(maxSpeed)}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            // Row 2: Live Down / Up legend
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LegendItem(
+                    label = "↓ ${formatSpeed(currentDownBps)}",
+                    color = downColor
+                )
+                LegendItem(
+                    label = "↑ ${formatSpeed(currentUpBps)}",
+                    color = upColor
+                )
             }
 
             Spacer(Modifier.height(10.dp))

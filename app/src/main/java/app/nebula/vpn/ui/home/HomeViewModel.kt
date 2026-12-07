@@ -2,11 +2,18 @@ package app.nebula.vpn.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.nebula.vpn.core.demo.DemoConnectionPreset
+import app.nebula.vpn.core.demo.DemoModeManager
+import app.nebula.vpn.core.demo.DemoScenario
+import app.nebula.vpn.core.model.AppRoutingMode
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.ThemeConfig
 import app.nebula.vpn.core.model.TrafficStats
+import app.nebula.vpn.core.proxy.LatencyTester
 import app.nebula.vpn.core.proxy.PingTester
+import app.nebula.vpn.core.proxy.ProbeMethod
+import app.nebula.vpn.core.proxy.ServerTestState
 import app.nebula.vpn.data.database.entity.SubscriptionEntity
 import app.nebula.vpn.data.repository.ProfileRepository
 import app.nebula.vpn.data.repository.SettingsRepository
@@ -23,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -35,30 +43,84 @@ class HomeViewModel @Inject constructor(
     private val subscriptionRepository: SubscriptionRepository,
     private val settingsRepository: SettingsRepository,
     private val themeRepository: ThemeRepository,
-    private val pingTester: PingTester
+    private val pingTester: PingTester,
+    private val latencyTester: LatencyTester,
+    private val demoModeManager: DemoModeManager
 ) : ViewModel() {
 
-    val connectionState: StateFlow<ConnectionState> = vpnRepository.connectionState
-    val trafficStats: StateFlow<TrafficStats> = vpnRepository.trafficStats
+    val isDemoMode: StateFlow<Boolean> = demoModeManager.isDemoMode
+    val demoScenario: StateFlow<DemoScenario> = demoModeManager.scenario
+    val demoConnectionPreset: StateFlow<DemoConnectionPreset> = demoModeManager.connectionPreset
+
+    val connectionState: StateFlow<ConnectionState> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.connectionState,
+        vpnRepository.connectionState
+    ) { isDemo, demoState, realState ->
+        if (isDemo) demoState else realState
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ConnectionState.Disconnected)
+
+    val trafficStats: StateFlow<TrafficStats> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.trafficStats,
+        vpnRepository.trafficStats
+    ) { isDemo, demoStats, realStats ->
+        if (isDemo) demoStats else realStats
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrafficStats())
+
     val activeTheme: StateFlow<ThemeConfig> = themeRepository.activeTheme.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
-        ThemeRepository.PRESET_EMERALD_CYBER
+        ThemeRepository.DEFAULT_THEME
     )
 
-    private val _selectedProfile = MutableStateFlow<ProxyProfile?>(null)
-    val selectedProfile: StateFlow<ProxyProfile?> = _selectedProfile.asStateFlow()
-
-    val allProfiles: StateFlow<List<ProxyProfile>> = profileRepository.allProfiles.stateIn(
+    val routingMode: StateFlow<AppRoutingMode> = settingsRepository.routingMode.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
-        emptyList()
+        AppRoutingMode.GLOBAL
     )
 
-    val activeSubscription: StateFlow<SubscriptionEntity?> = combine(
-        _selectedProfile,
+    val subscriptionCount: StateFlow<Int> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.subscriptions,
         subscriptionRepository.allSubscriptions
-    ) { profile, subs ->
+    ) { isDemo, demoSubs, realSubs ->
+        if (isDemo) demoSubs.size else realSubs.size
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    private val _isTestingActivePing = MutableStateFlow(false)
+    val isTestingActivePing: StateFlow<Boolean> = _isTestingActivePing.asStateFlow()
+
+    private val _realSelectedProfile = MutableStateFlow<ProxyProfile?>(null)
+
+    val allProfiles: StateFlow<List<ProxyProfile>> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.profiles,
+        profileRepository.allProfiles
+    ) { isDemo, demoList, realList ->
+        if (isDemo) demoList else realList
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val selectedProfile: StateFlow<ProxyProfile?> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.profiles,
+        demoModeManager.selectedProfileId,
+        _realSelectedProfile
+    ) { isDemo, demoList, demoId, realSelected ->
+        if (isDemo) {
+            demoList.firstOrNull { it.id == demoId } ?: demoList.firstOrNull()
+        } else {
+            realSelected
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeSubscription: StateFlow<SubscriptionEntity?> = combine(
+        selectedProfile,
+        demoModeManager.isDemoMode,
+        demoModeManager.subscriptions,
+        subscriptionRepository.allSubscriptions
+    ) { profile, isDemo, demoSubs, realSubs ->
+        val subs = if (isDemo) demoSubs else realSubs
         if (profile?.subscriptionId != null) {
             subs.find { it.id == profile.subscriptionId } ?: subs.firstOrNull()
         } else {
@@ -67,30 +129,58 @@ class HomeViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _isRefreshingSubscription = MutableStateFlow(false)
-    val isRefreshingSubscription: StateFlow<Boolean> = _isRefreshingSubscription.asStateFlow()
+    val isRefreshingSubscription: StateFlow<Boolean> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.scenario,
+        _isRefreshingSubscription
+    ) { isDemo, scen, refreshing ->
+        if (isDemo && scen == DemoScenario.LOADING) true else refreshing
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    private val _connectionDurationSeconds = MutableStateFlow(0L)
-    val connectionDurationSeconds: StateFlow<Long> = _connectionDurationSeconds.asStateFlow()
+    private val _realConnectionDurationSeconds = MutableStateFlow(0L)
+    val connectionDurationSeconds: StateFlow<Long> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.durationSeconds,
+        _realConnectionDurationSeconds
+    ) { isDemo, demoSec, realSec ->
+        if (isDemo) demoSec else realSec
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-    private val _downloadHistory = MutableStateFlow<List<Long>>(List(30) { 0L })
-    val downloadHistory: StateFlow<List<Long>> = _downloadHistory.asStateFlow()
+    private val _realDownloadHistory = MutableStateFlow<List<Long>>(List(30) { 0L })
+    val downloadHistory: StateFlow<List<Long>> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.downloadHistory,
+        _realDownloadHistory
+    ) { isDemo, demoHist, realHist ->
+        if (isDemo) demoHist else realHist
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), List(30) { 0L })
 
-    private val _uploadHistory = MutableStateFlow<List<Long>>(List(30) { 0L })
-    val uploadHistory: StateFlow<List<Long>> = _uploadHistory.asStateFlow()
+    private val _realUploadHistory = MutableStateFlow<List<Long>>(List(30) { 0L })
+    val uploadHistory: StateFlow<List<Long>> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.uploadHistory,
+        _realUploadHistory
+    ) { isDemo, demoHist, realHist ->
+        if (isDemo) demoHist else realHist
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), List(30) { 0L })
 
     private var uiStatsJob: Job? = null
     private var durationTimerJob: Job? = null
 
     init {
-        // Collect selected profile changes
+        // Keep _realSelectedProfile synchronized with both selectedProfileId and live DB updates (e.g. ping results)
         viewModelScope.launch {
-            settingsRepository.selectedProfileId.collect { id ->
+            combine(
+                settingsRepository.selectedProfileId,
+                profileRepository.allProfiles
+            ) { id, all ->
                 if (id != null) {
-                    _selectedProfile.value = profileRepository.getProfileById(id)
+                    all.firstOrNull { it.id == id } ?: all.firstOrNull()
                 } else {
-                    val all = profileRepository.allProfiles.first()
-                    _selectedProfile.value = all.firstOrNull()
+                    all.firstOrNull()
                 }
+            }.collect { resolved ->
+                _realSelectedProfile.value = resolved
             }
         }
     }
@@ -100,15 +190,18 @@ class HomeViewModel @Inject constructor(
      * Starts waveform chart collection and 1s duration timer only while the user is actually looking at the screen.
      */
     fun onHomeScreenVisible() {
+        demoModeManager.setUiVisible(true)
         if (uiStatsJob == null) {
             uiStatsJob = viewModelScope.launch {
-                trafficStats.collect { stats ->
-                    if (connectionState.value is ConnectionState.Connected) {
-                        _downloadHistory.value = (_downloadHistory.value.drop(1) + stats.downloadSpeedBps)
-                        _uploadHistory.value = (_uploadHistory.value.drop(1) + stats.uploadSpeedBps)
-                    } else {
-                        _downloadHistory.value = List(30) { 0L }
-                        _uploadHistory.value = List(30) { 0L }
+                vpnRepository.trafficStats.collect { stats ->
+                    if (!demoModeManager.isDemoMode.value) {
+                        if (vpnRepository.connectionState.value is ConnectionState.Connected) {
+                            _realDownloadHistory.value = (_realDownloadHistory.value.drop(1) + stats.downloadSpeedBps)
+                            _realUploadHistory.value = (_realUploadHistory.value.drop(1) + stats.uploadSpeedBps)
+                        } else {
+                            _realDownloadHistory.value = List(30) { 0L }
+                            _realUploadHistory.value = List(30) { 0L }
+                        }
                     }
                 }
             }
@@ -116,13 +209,15 @@ class HomeViewModel @Inject constructor(
         if (durationTimerJob == null) {
             durationTimerJob = viewModelScope.launch {
                 while (isActive) {
-                    val state = connectionState.value
-                    if (state is ConnectionState.Connected) {
-                        val start = state.connectedAt
-                        val now = System.currentTimeMillis()
-                        _connectionDurationSeconds.value = if (start > 0L) (now - start) / 1000L else 0L
-                    } else {
-                        _connectionDurationSeconds.value = 0L
+                    if (!demoModeManager.isDemoMode.value) {
+                        val state = vpnRepository.connectionState.value
+                        if (state is ConnectionState.Connected) {
+                            val start = state.connectedAt
+                            val now = System.currentTimeMillis()
+                            _realConnectionDurationSeconds.value = if (start > 0L) (now - start) / 1000L else 0L
+                        } else {
+                            _realConnectionDurationSeconds.value = 0L
+                        }
                     }
                     delay(1000L)
                 }
@@ -135,24 +230,45 @@ class HomeViewModel @Inject constructor(
      * Immediately terminates UI polling loops to conserve battery and CPU.
      */
     fun onHomeScreenHidden() {
+        demoModeManager.setUiVisible(false)
         uiStatsJob?.cancel()
         uiStatsJob = null
         durationTimerJob?.cancel()
         durationTimerJob = null
     }
 
+    fun setDemoScenario(scenario: DemoScenario) {
+        demoModeManager.applyScenario(scenario)
+    }
+
+    fun setDemoConnectionPreset(preset: DemoConnectionPreset) {
+        demoModeManager.applyConnectionPreset(preset)
+    }
+
+    fun exitDemoMode() {
+        demoModeManager.disableDemo()
+    }
+
     fun selectProfile(id: String) {
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.selectProfileInDemo(id)
+            return
+        }
         viewModelScope.launch {
             settingsRepository.setSelectedProfileId(id)
             val profile = profileRepository.getProfileById(id)
-            _selectedProfile.value = profile
-            if (connectionState.value is ConnectionState.Connected) {
+            _realSelectedProfile.value = profile
+            if (vpnRepository.connectionState.value is ConnectionState.Connected) {
                 vpnRepository.switchProfile(id)
             }
         }
     }
 
     fun refreshActiveSubscription() {
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.simulatePingInDemo()
+            return
+        }
         val sub = activeSubscription.value ?: return
         viewModelScope.launch {
             _isRefreshingSubscription.value = true
@@ -162,31 +278,60 @@ class HomeViewModel @Inject constructor(
     }
 
     fun pingActiveServer() {
-        val profile = _selectedProfile.value ?: return
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.simulatePingInDemo()
+            return
+        }
+        val profile = _realSelectedProfile.value ?: return
+        if (_isTestingActivePing.value) return
         viewModelScope.launch(Dispatchers.IO) {
-            val latency = pingTester.pingTcp(profile.server, profile.port)
-            profileRepository.updatePing(profile.id, latency)
-            val updated = profileRepository.getProfileById(profile.id)
-            if (updated != null) {
-                _selectedProfile.value = updated
+            _isTestingActivePing.value = true
+            try {
+                val mode = settingsRepository.pingMode.first()
+                val method = when (mode.uppercase()) {
+                    "HTTP" -> ProbeMethod.HTTP_GET
+                    "TLS" -> ProbeMethod.TLS_HANDSHAKE
+                    else -> ProbeMethod.TCP_HANDSHAKE
+                }
+                val result = latencyTester.testSingle(
+                    profile = profile,
+                    method = method,
+                    timeoutMs = 5000L,
+                    forceRefresh = true
+                )
+                val latency = if (result is ServerTestState.Ok) result.latencyMs else -1L
+                profileRepository.updatePing(profile.id, latency)
+                val updated = profileRepository.getProfileById(profile.id)
+                if (updated != null) {
+                    _realSelectedProfile.value = updated
+                }
+            } finally {
+                _isTestingActivePing.value = false
             }
         }
     }
 
     fun toggleConnection() {
-        val state = connectionState.value
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.toggleConnectionInDemo()
+            return
+        }
+        val state = vpnRepository.connectionState.value
+        if (state is ConnectionState.Disconnecting) {
+            return
+        }
         android.util.Log.i("HomeViewModel", "toggleConnection called, current state = $state")
         if (state is ConnectionState.Connected || state is ConnectionState.Connecting) {
             vpnRepository.stopVpn()
         } else {
-            val profile = _selectedProfile.value
+            val profile = _realSelectedProfile.value
             if (profile != null) {
                 vpnRepository.startVpn(profile.id)
             } else {
                 viewModelScope.launch {
                     val first = profileRepository.allProfiles.first().firstOrNull()
                     if (first != null) {
-                        _selectedProfile.value = first
+                        _realSelectedProfile.value = first
                         settingsRepository.setSelectedProfileId(first.id)
                         vpnRepository.startVpn(first.id)
                     }

@@ -33,6 +33,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Nebula"
+        android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:localeConfig="@xml/locales_config"
@@ -42,15 +43,15 @@
             android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
             android:value="VPN proxy connection and tunnel management using sing-box core" />
 
-        <!-- Main Activity -->
+        <!-- Main Activity (Deep-link & Notification target; launcher entrypoints via mutually exclusive activity-aliases) -->
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:theme="@style/Theme.Nebula.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
             <!-- Deep link handlers for proxy configs -->
@@ -63,6 +64,12 @@
                 <data android:scheme="trojan" />
                 <data android:scheme="ss" />
                 <data android:scheme="hy2" />
+                <data android:scheme="hysteria2" />
+                <data android:scheme="tuic" />
+                <data android:scheme="wireguard" />
+                <data android:scheme="wg" />
+                <data android:scheme="socks" />
+                <data android:scheme="socks5" />
                 <data android:scheme="sing-box" />
                 <data android:scheme="clash" />
                 <data android:scheme="nebula" />
@@ -76,12 +83,27 @@
             </intent-filter>
         </activity>
 
-        <!-- Launcher Icon Variants (Activity Aliases) -->
+        <!-- Launcher Icon Variants (Mutually Exclusive Activity Aliases) -->
+        <activity-alias
+            android:name=".MainActivityAliasDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <activity-alias
             android:name=".MainActivityAliasCrimson"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_crimson"
+            android:roundIcon="@mipmap/ic_launcher_crimson"
             android:label="@string/app_name"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
@@ -94,7 +116,8 @@
             android:name=".MainActivityAliasViolet"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_violet"
+            android:roundIcon="@mipmap/ic_launcher_violet"
             android:label="@string/app_name"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
@@ -107,7 +130,8 @@
             android:name=".MainActivityAliasMonochrome"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_monochrome"
+            android:roundIcon="@mipmap/ic_launcher_monochrome"
             android:label="@string/app_name"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
@@ -120,7 +144,8 @@
             android:name=".MainActivityAliasStealth"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_stealth"
+            android:roundIcon="@mipmap/ic_launcher_stealth"
             android:label="@string/app_name"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
@@ -133,7 +158,8 @@
             android:name=".MainActivityAliasNotes"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_notes"
+            android:roundIcon="@mipmap/ic_launcher_notes"
             android:label="Notes"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
@@ -161,7 +187,7 @@
             android:name=".vpn.VpnTileService"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_stat_nebula"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -176,6 +202,34 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Home Screen VPN Widget -->
+        <receiver
+            android:name=".vpn.NebulaVpnWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_nebula_vpn_info" />
+        </receiver>
+
+        <receiver
+            android:name=".vpn.WidgetActionReceiver"
+            android:exported="false" />
+
+        <!-- FileProvider for Sharing Theme Packages (.nebulatheme) and Logs -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 </manifest>

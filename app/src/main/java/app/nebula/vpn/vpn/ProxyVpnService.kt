@@ -14,13 +14,25 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import app.nebula.vpn.NebulaApp
 import app.nebula.vpn.R
+import app.nebula.vpn.core.builder.AutoSelectMode
 import app.nebula.vpn.core.builder.SingBoxConfigBuilder
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.PowerProfile
+import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.TrafficStats
+import java.security.SecureRandom
 import app.nebula.vpn.core.parser.SplitTunnelApplier
+import app.nebula.vpn.core.proxy.ActiveTunnelRegistry
+import app.nebula.vpn.core.proxy.AddressValidator
+import app.nebula.vpn.core.proxy.ProfileValidationResult
 import app.nebula.vpn.core.proxy.ProxyCore
+import app.nebula.vpn.core.proxy.ProxyProfileValidator
 import app.nebula.vpn.core.proxy.TunProvider
+import io.nekohasekai.libbox.Libbox
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import java.util.concurrent.atomic.AtomicLong
 import app.nebula.vpn.data.repository.ProfileRepository
 import app.nebula.vpn.data.repository.RoutingRepository
 import app.nebula.vpn.data.repository.SettingsRepository
@@ -46,6 +58,7 @@ class ProxyVpnService : VpnService(), TunProvider {
     companion object {
         const val ACTION_START = "app.nebula.vpn.action.START"
         const val ACTION_SWITCH = "app.nebula.vpn.action.SWITCH"
+        const val ACTION_RELOAD = "app.nebula.vpn.action.RELOAD"
         const val ACTION_STOP = "app.nebula.vpn.action.STOP"
         const val EXTRA_PROFILE_ID = "profile_id"
         private const val NOTIFICATION_ID = 1001
@@ -63,16 +76,32 @@ class ProxyVpnService : VpnService(), TunProvider {
     @Inject lateinit var routingRepository: RoutingRepository
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var vpnRepository: VpnRepository
+    @Inject lateinit var appTrafficTracker: app.nebula.vpn.core.diagnostics.AppTrafficTracker
+    @Inject lateinit var activeTunnelRegistry: ActiveTunnelRegistry
 
+    private sealed interface ServiceCommand {
+        val generation: Long
+        data class Start(val profileId: String?, override val generation: Long) : ServiceCommand
+        data class Switch(val profileId: String?, override val generation: Long) : ServiceCommand
+        data class Reload(override val generation: Long) : ServiceCommand
+        data class Stop(override val generation: Long) : ServiceCommand
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val commandDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val vpnMutex = Mutex()
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val commandChannel = Channel<ServiceCommand>(Channel.UNLIMITED)
+    private val latestGeneration = AtomicLong(0L)
+    @Volatile private var activeGeneration: Long = 0L
 
-    private var tunNativeFd: Int = -1
     private var tunInterface: ParcelFileDescriptor? = null
-    private var tunnelJob: Job? = null
     private var cachedRoutingMode: app.nebula.vpn.core.model.AppRoutingMode = app.nebula.vpn.core.model.AppRoutingMode.GLOBAL
     private var cachedTargetPackages: Set<String> = emptySet()
+    @Volatile private var cachedAllowBypass: Boolean = true
+    @Volatile private var cachedBindUnderlyingNetworks: Boolean = true
+    @Volatile private var cachedIsMetered: Boolean = false
+    @Volatile private var cachedProtectWearable: Boolean = true
 
     private var currentProfileId: String? = null
     private var currentProfileName: String? = null
@@ -107,6 +136,23 @@ class ProxyVpnService : VpnService(), TunProvider {
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         isScreenInteractive = powerManager?.isInteractive ?: true
 
+        serviceScope.launch(commandDispatcher) {
+            for (cmd in commandChannel) {
+                try {
+                    when (cmd) {
+                        is ServiceCommand.Start -> handleStartCommand(cmd.profileId, cmd.generation)
+                        is ServiceCommand.Switch -> handleSwitchCommand(cmd.profileId, cmd.generation)
+                        is ServiceCommand.Reload -> handleReloadCommand(cmd.generation)
+                        is ServiceCommand.Stop -> handleStopCommand(cmd.generation)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.e("ProxyVpnService", "Unhandled command loop error for $cmd: ${e.message}", e)
+                }
+            }
+        }
+
         serviceScope.launch {
             settingsRepository.powerProfile.collect { id ->
                 cachedPowerProfile = PowerProfile.fromId(id)
@@ -116,6 +162,20 @@ class ProxyVpnService : VpnService(), TunProvider {
             settingsRepository.showSpeedInNotification.collect { show ->
                 cachedShowSpeed = show
             }
+        }
+        serviceScope.launch {
+            kotlinx.coroutines.flow.combine(
+                routingRepository.allRules,
+                settingsRepository.routingMode,
+                settingsRepository.targetPackages
+            ) { rules, mode, pkgs -> Triple(rules.hashCode(), mode, pkgs.hashCode()) }
+                .collect {
+                    if (isRunning && tunInterface != null && vpnRepository.connectionState.value is ConnectionState.Connected) {
+                        kotlinx.coroutines.delay(350L)
+                        val gen = latestGeneration.incrementAndGet()
+                        commandChannel.trySend(ServiceCommand.Reload(gen))
+                    }
+                }
         }
 
         val filter = IntentFilter().apply {
@@ -157,7 +217,11 @@ class ProxyVpnService : VpnService(), TunProvider {
             trafficTickerJob = null
             val name = currentProfileName
             if (name != null && vpnRepository.connectionState.value is ConnectionState.Connected) {
-                updateForegroundNotification("Connected: $name", "Protected via Nebula")
+                updateForegroundNotification(
+                    title = getString(R.string.notif_title_connected, name),
+                    content = getString(R.string.notif_content_protected),
+                    tone = NotifTone.CONNECTED
+                )
             }
         } else {
             // Screen is ON: restart ticker immediately so fresh speeds appear without lag
@@ -170,253 +234,415 @@ class ProxyVpnService : VpnService(), TunProvider {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         val profileId = intent?.getStringExtra(EXTRA_PROFILE_ID)
-        android.util.Log.i("ProxyVpnService", "onStartCommand: action=$action, profileId=$profileId, currentState=${vpnRepository.connectionState.value}")
+        val gen = latestGeneration.incrementAndGet()
+        android.util.Log.i("ProxyVpnService", "onStartCommand: action=$action, profileId=$profileId, gen=$gen, currentState=${vpnRepository.connectionState.value}")
 
-        if (action == ACTION_START || action == ACTION_SWITCH) {
-            val title = currentProfileName?.let { "Connected: $it" } ?: "Connecting…"
-            val content = if (currentProfileName != null) "Protected via Nebula" else "Initializing tunnel"
-            startForegroundNotification(title, content)
+        val isAlwaysOnStart = action == VpnService.SERVICE_INTERFACE || action == null
+        if (action == ACTION_START || action == ACTION_SWITCH || isAlwaysOnStart) {
+            val activeName = currentProfileName
+            val title = if (activeName != null) {
+                getString(R.string.notif_title_connected, activeName)
+            } else {
+                getString(R.string.notif_title_connecting)
+            }
+            val content = if (activeName != null) {
+                getString(R.string.notif_content_protected)
+            } else {
+                getString(R.string.notif_content_initializing)
+            }
+            val tone = if (activeName != null) NotifTone.CONNECTED else NotifTone.CONNECTING
+            startForegroundNotification(title, content, tone)
         }
 
-        when (action) {
-            ACTION_START -> {
-                if (vpnRepository.connectionState.value is ConnectionState.Connected && tunInterface != null) {
-                    android.util.Log.i("ProxyVpnService", "Already connected, switching profile instead")
-                    switchVpnProfile(profileId)
-                } else {
-                    startVpnTunnel(profileId)
-                }
+        when {
+            action == ACTION_START || isAlwaysOnStart -> {
+                commandChannel.trySend(ServiceCommand.Start(profileId, gen))
             }
-            ACTION_SWITCH -> {
-                if (vpnRepository.connectionState.value is ConnectionState.Connected && tunInterface != null) {
-                    switchVpnProfile(profileId)
-                } else {
-                    startVpnTunnel(profileId)
-                }
+            action == ACTION_SWITCH -> {
+                commandChannel.trySend(ServiceCommand.Switch(profileId, gen))
             }
-            ACTION_STOP -> {
-                stopVpnTunnel()
+            action == ACTION_RELOAD -> {
+                commandChannel.trySend(ServiceCommand.Reload(gen))
+            }
+            action == ACTION_STOP -> {
+                activeGeneration = gen
+                probeJob?.cancel()
+                probeJob = null
+                stateCollectorJob?.cancel()
+                stateCollectorJob = null
+                trafficTickerJob?.cancel()
+                trafficTickerJob = null
+                commandChannel.trySend(ServiceCommand.Stop(gen))
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun startVpnTunnel(profileId: String?) {
-        tunnelJob?.cancel()
-        tunnelJob = serviceScope.launch {
-            vpnMutex.withLock {
-                if (vpnRepository.connectionState.value is ConnectionState.Connected && tunInterface != null) {
-                    android.util.Log.i("ProxyVpnService", "startVpnTunnel: already connected with active TUN, skipping")
-                    return@withLock
-                }
+    private suspend fun handleStartCommand(profileId: String?, gen: Long) {
+        if (gen != latestGeneration.get()) {
+            android.util.Log.d("ProxyVpnService", "Skipping superseded START gen=$gen (latest=${latestGeneration.get()})")
+            return
+        }
 
-                try {
-                    vpnRepository.updateState(ConnectionState.Connecting)
-                    startForegroundNotification("Connecting…", "Initializing tunnel")
+        if (isRunning || tunInterface != null) {
+            val targetId = profileId ?: settingsRepository.selectedProfileId.first()
+            if (targetId != null && targetId == currentProfileId &&
+                vpnRepository.connectionState.value is ConnectionState.Connected
+            ) {
+                android.util.Log.i("ProxyVpnService", "Already connected to active profile, ignoring duplicate START gen=$gen")
+                activeGeneration = gen
+                return
+            }
+            if (tunInterface != null && vpnRepository.connectionState.value is ConnectionState.Connected) {
+                handleSwitchCommand(profileId, gen)
+                return
+            }
+            stopVpnTunnelInternal(emitDisconnected = false, stopServiceAtEnd = false)
+            if (gen != latestGeneration.get()) return
+        }
 
-                    val activeProfile = if (profileId != null) {
-                        profileRepository.getProfileById(profileId)
-                    } else {
-                        val savedId = settingsRepository.selectedProfileId.first()
-                        savedId?.let { profileRepository.getProfileById(it) } ?: profileRepository.allProfiles.first().firstOrNull()
-                    }
+        try {
+            activeGeneration = gen
+            vpnRepository.updateState(ConnectionState.Connecting)
+            startForegroundNotification(
+                title = getString(R.string.notif_title_connecting),
+                content = getString(R.string.notif_content_initializing),
+                tone = NotifTone.CONNECTING
+            )
 
-                    if (activeProfile == null) {
-                        android.util.Log.w("ProxyVpnService", "No proxy profiles available to start tunnel")
-                        vpnRepository.updateState(ConnectionState.Error("No server selected. Please add or select a server first."))
-                        stopSelf()
-                        return@withLock
-                    }
+            val activeProfile = if (profileId != null) {
+                profileRepository.getProfileById(profileId)
+            } else {
+                val savedId = settingsRepository.selectedProfileId.first()
+                savedId?.let { profileRepository.getProfileById(it) } ?: profileRepository.allProfiles.first().firstOrNull()
+            }
 
-                    currentProfileId = activeProfile.id
-                    currentProfileName = activeProfile.name
-                    connectionStartTime = System.currentTimeMillis()
-
-                    val customRules = routingRepository.allRules.first()
-                    val routingMode = settingsRepository.routingMode.first()
-                    val targetPackages = settingsRepository.targetPackages.first()
-                    val remoteDns = settingsRepository.remoteDnsUrl.first()
-                    val fakeDns = settingsRepository.fakeDnsEnabled.first()
-                    val killSwitch = settingsRepository.killSwitchEnabled.first()
-                    val ipv6 = settingsRepository.ipv6Enabled.first()
-                    val blockQuic = settingsRepository.blockQuic.first()
-
-                    cachedRoutingMode = routingMode
-                    cachedTargetPackages = targetPackages
-
-                    val powerProfileId = settingsRepository.powerProfile.first()
-                    val profileEnum = PowerProfile.fromId(powerProfileId)
-
-                    val configJson = SingBoxConfigBuilder.build(
-                        SingBoxConfigBuilder.BuildConfig(
-                            activeProfile = activeProfile,
-                            customRules = customRules,
-                            routingMode = routingMode,
-                            targetPackages = targetPackages,
-                            remoteDnsUrl = remoteDns,
-                            fakeDnsEnabled = fakeDns,
-                            killSwitchEnabled = killSwitch,
-                            localPortMixedInbound = 2080,
-                            ipv6Enabled = ipv6,
-                            blockQuic = blockQuic,
-                            logLevel = profileEnum.coreLogLevel,
-                            tunStack = profileEnum.tunStack,
-                            endpointIndependentNat = profileEnum.endpointIndependentNat
-                        )
+            when (val validation = ProxyProfileValidator.validate(activeProfile, allowDemo = false)) {
+                is ProfileValidationResult.Invalid -> {
+                    android.util.Log.w("ProxyVpnService", "Refusing to start tunnel: ${validation.code} - ${validation.reason}")
+                    vpnRepository.updateState(ConnectionState.Failed(validation.reason))
+                    stopVpnTunnelInternal(
+                        emitDisconnected = false,
+                        stopServiceAtEnd = (gen == latestGeneration.get())
                     )
-                    // Dump sanitized config to debug file
-                    dumpSanitizedConfig(configJson)
-                    android.util.Log.i("ProxyVpnService", "Starting sing-box with activeProfile=${activeProfile.name}, logLevel=${profileEnum.coreLogLevel}, config length=${configJson.length}")
+                    return
+                }
+                ProfileValidationResult.Valid -> Unit
+            }
 
-                    // Hand-off: start core with this as TunProvider
-                    proxyCore.start(configJson, this@ProxyVpnService)
-                    proxyCore.setScreenInteractive(isScreenInteractive)
+            val validatedProfile = activeProfile!!
+            if (gen != latestGeneration.get()) return
 
-                    // Cancel previous collectors if any
-                    stateCollectorJob?.cancel()
-                    statsCollectorJob?.cancel()
-                    statsCollectorJob = null
+            currentProfileId = validatedProfile.id
+            currentProfileName = validatedProfile.name
+            connectionStartTime = System.currentTimeMillis()
 
-                    stateCollectorJob = launch {
-                        proxyCore.state.collect { state ->
-                            when (state) {
-                                is ConnectionState.Connected -> {
-                                    val name = currentProfileName ?: activeProfile.name
-                                    val startT = if (connectionStartTime > 0L) connectionStartTime else System.currentTimeMillis()
-                                    vpnRepository.updateState(
-                                        ConnectionState.Connected(
-                                            profileName = name,
-                                            connectedAt = startT
-                                        )
-                                    )
-                                    startForegroundNotification(
-                                        title = "Connected: $name",
-                                        content = "Protected via Nebula"
-                                    )
-                                    launchConnectivityProbe(name, startT)
-                                }
-                                is ConnectionState.Error -> {
-                                    vpnRepository.updateState(state)
-                                    stopVpnTunnel()
-                                }
-                                is ConnectionState.Disconnected -> {
-                                    vpnRepository.updateState(state)
-                                    stopVpnTunnel()
-                                }
-                                else -> {
-                                    vpnRepository.updateState(state)
-                                }
-                            }
+            val built = buildTunnelConfig(validatedProfile)
+            dumpSanitizedConfig(built.configJson)
+            android.util.Log.i(
+                "ProxyVpnService",
+                "Starting sing-box gen=$gen protocol=${validatedProfile.protocol} mode=${built.autoSelectMode} host=${AddressValidator.maskHost(validatedProfile.server)}:${validatedProfile.port} mixedPort=${built.localMixedPort} clashPort=${built.clashApiPort} configLen=${built.configJson.length}"
+            )
+
+            proxyCore.start(built.configJson, this@ProxyVpnService)
+            if (gen != latestGeneration.get()) {
+                android.util.Log.i("ProxyVpnService", "Start gen=$gen superseded immediately after proxyCore.start; rolling back")
+                stopVpnTunnelInternal(emitDisconnected = false, stopServiceAtEnd = false)
+                return
+            }
+
+            proxyCore.setScreenInteractive(isScreenInteractive)
+            proxyCore.setAppTrafficTracker(appTrafficTracker)
+            activeTunnelRegistry.setActive(
+                profileId = validatedProfile.id,
+                mixedPort = built.localMixedPort,
+                clashPort = built.clashApiPort,
+                clashSecret = built.clashApiSecret,
+                autoSelectMode = built.autoSelectMode
+            )
+
+            val startT = if (connectionStartTime > 0L) connectionStartTime else System.currentTimeMillis()
+            vpnRepository.updateState(
+                ConnectionState.Connected(
+                    profileName = validatedProfile.name,
+                    connectedAt = startT
+                )
+            )
+            NebulaVpnWidgetProvider.requestUpdate(this@ProxyVpnService)
+            startForegroundNotification(
+                title = getString(R.string.notif_title_connected, validatedProfile.name),
+                content = getString(R.string.notif_content_protected),
+                tone = NotifTone.CONNECTED
+            )
+            launchConnectivityProbe(validatedProfile.name, startT, gen, built.localMixedPort)
+
+            attachCoreStateCollector(gen)
+            if (isScreenInteractive) {
+                startTrafficTicker()
+            }
+        } catch (e: CancellationException) {
+            android.util.Log.i("ProxyVpnService", "handleStartCommand gen=$gen cancelled")
+            stopVpnTunnelInternal(emitDisconnected = false, stopServiceAtEnd = false)
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("ProxyVpnService", "handleStartCommand gen=$gen error: ${e.message}", e)
+            if (gen == latestGeneration.get()) {
+                vpnRepository.updateState(ConnectionState.Error(e.message ?: "Failed to start VPN"))
+                stopVpnTunnelInternal(emitDisconnected = false, stopServiceAtEnd = true)
+            } else {
+                stopVpnTunnelInternal(emitDisconnected = false, stopServiceAtEnd = false)
+            }
+        }
+    }
+
+    private suspend fun handleSwitchCommand(profileId: String?, gen: Long) {
+        if (gen != latestGeneration.get()) return
+        if (tunInterface == null || vpnRepository.connectionState.value !is ConnectionState.Connected) {
+            handleStartCommand(profileId, gen)
+            return
+        }
+
+        try {
+            val targetProfile = if (profileId != null) {
+                profileRepository.getProfileById(profileId)
+            } else {
+                val savedId = settingsRepository.selectedProfileId.first()
+                savedId?.let { profileRepository.getProfileById(it) }
+            }
+
+            when (val validation = ProxyProfileValidator.validate(targetProfile, allowDemo = false)) {
+                is ProfileValidationResult.Invalid -> {
+                    android.util.Log.w("ProxyVpnService", "Refusing hot-switch: ${validation.code} - ${validation.reason}")
+                    vpnRepository.updateState(ConnectionState.Failed(validation.reason))
+                    return
+                }
+                ProfileValidationResult.Valid -> Unit
+            }
+
+            val validatedTarget = targetProfile!!
+            if (validatedTarget.id == currentProfileId && vpnRepository.connectionState.value is ConnectionState.Connected) {
+                activeGeneration = gen
+                android.util.Log.d("ProxyVpnService", "Profile already active on gen=$gen: ${validatedTarget.name}")
+                return
+            }
+
+            activeGeneration = gen
+            currentProfileId = validatedTarget.id
+            currentProfileName = validatedTarget.name
+            activeProfileName = validatedTarget.name
+            settingsRepository.setSelectedProfileId(validatedTarget.id)
+
+            val built = buildTunnelConfig(validatedTarget)
+            dumpSanitizedConfig(built.configJson)
+            android.util.Log.i(
+                "ProxyVpnService",
+                "Hot-switching sing-box gen=$gen protocol=${validatedTarget.protocol} mode=${built.autoSelectMode} host=${AddressValidator.maskHost(validatedTarget.server)}:${validatedTarget.port}"
+            )
+            proxyCore.reloadConfig(built.configJson)
+            if (gen != latestGeneration.get()) return
+
+            activeTunnelRegistry.setActive(
+                profileId = validatedTarget.id,
+                mixedPort = built.localMixedPort,
+                clashPort = built.clashApiPort,
+                clashSecret = built.clashApiSecret,
+                autoSelectMode = built.autoSelectMode
+            )
+            val startT = if (connectionStartTime > 0L) connectionStartTime else System.currentTimeMillis()
+            vpnRepository.updateState(
+                ConnectionState.Connected(
+                    profileName = validatedTarget.name,
+                    connectedAt = startT
+                )
+            )
+            NebulaVpnWidgetProvider.requestUpdate(this@ProxyVpnService)
+            startForegroundNotification(
+                title = getString(R.string.notif_title_connected, validatedTarget.name),
+                content = getString(R.string.notif_content_protected),
+                tone = NotifTone.CONNECTED
+            )
+            launchConnectivityProbe(validatedTarget.name, startT, gen, built.localMixedPort)
+            attachCoreStateCollector(gen)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("ProxyVpnService", "handleSwitchCommand gen=$gen error: ${e.message}", e)
+            if (gen == latestGeneration.get()) {
+                vpnRepository.updateState(ConnectionState.Error(e.message ?: "Failed to switch server"))
+            }
+        }
+    }
+
+    private data class BuiltTunnelConfig(
+        val configJson: String,
+        val localMixedPort: Int,
+        val clashApiPort: Int?,
+        val clashApiSecret: String?,
+        val autoSelectMode: AutoSelectMode
+    )
+
+    private fun generateSessionSecret(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private suspend fun buildTunnelConfig(activeProfile: ProxyProfile): BuiltTunnelConfig {
+        val customRules = routingRepository.allRules.first()
+        val routingMode = settingsRepository.routingMode.first()
+        val targetPackages = settingsRepository.targetPackages.first()
+        val remoteDns = settingsRepository.remoteDnsUrl.first()
+        val fakeDns = settingsRepository.fakeDnsEnabled.first()
+        val killSwitch = settingsRepository.killSwitchEnabled.first()
+        val localMixedPort = settingsRepository.localPortMixedInbound.first() ?: 2080
+        val ipv6 = settingsRepository.ipv6Enabled.first()
+        val blockQuic = settingsRepository.blockQuic.first()
+        val allowBypass = settingsRepository.allowBypass.first()
+        val bindUnderlying = settingsRepository.bindUnderlyingNetworks.first()
+        val isMetered = settingsRepository.isMetered.first()
+        val protectWearable = settingsRepository.protectWearable.first()
+        val lanSharing = settingsRepository.lanSharingEnabled.first()
+        val lanPort = settingsRepository.lanSharingPort.first()
+        val lanPassword = settingsRepository.lanSharingPassword.first()
+        val ipv6Mode = settingsRepository.ipv6Mode.first()
+        val tlsFragment = settingsRepository.tlsFragmentEnabled.first()
+        val clashApiEnabled = settingsRepository.clashApiEnabled.first()
+        val autoSelectModeStr = settingsRepository.autoSelectMode.first()
+        val autoSelectMode = runCatching { AutoSelectMode.valueOf(autoSelectModeStr) }.getOrDefault(AutoSelectMode.SINGLE)
+
+        cachedRoutingMode = routingMode
+        cachedTargetPackages = targetPackages
+        cachedAllowBypass = allowBypass
+        cachedBindUnderlyingNetworks = bindUnderlying
+        cachedIsMetered = isMetered
+        cachedProtectWearable = protectWearable
+
+        val powerProfileId = settingsRepository.powerProfile.first()
+        val profileEnum = PowerProfile.fromId(powerProfileId)
+
+        val candidateProfiles = if (autoSelectMode != AutoSelectMode.SINGLE) {
+            val all = profileRepository.allProfiles.first()
+            val sameSub = activeProfile.subscriptionId?.let { subId ->
+                all.filter { it.subscriptionId == subId }
+            }
+            if (!sameSub.isNullOrEmpty() && sameSub.size >= 2) sameSub else all
+        } else {
+            emptyList()
+        }
+
+        val clashPort = if (clashApiEnabled) 19090 else null
+        val clashSecret = if (clashApiEnabled) generateSessionSecret() else null
+
+        val configJson = SingBoxConfigBuilder.build(
+            SingBoxConfigBuilder.BuildConfig(
+                activeProfile = activeProfile,
+                allProfiles = candidateProfiles,
+                autoSelectMode = autoSelectMode,
+                customRules = customRules,
+                routingMode = routingMode,
+                targetPackages = targetPackages,
+                remoteDnsUrl = remoteDns,
+                fakeDnsEnabled = fakeDns,
+                killSwitchEnabled = killSwitch,
+                localPortMixedInbound = localMixedPort,
+                ipv6Enabled = ipv6,
+                ipv6Mode = ipv6Mode,
+                blockQuic = blockQuic,
+                exemptWearableQuic = protectWearable,
+                tlsFragmentEnabled = tlsFragment,
+                lanSharingEnabled = lanSharing,
+                lanSharingPort = lanPort,
+                lanSharingPassword = lanPassword,
+                logLevel = profileEnum.coreLogLevel,
+                tunStack = profileEnum.tunStack,
+                endpointIndependentNat = profileEnum.endpointIndependentNat,
+                clashApiPort = clashPort,
+                clashApiSecret = clashSecret
+            )
+        )
+        return BuiltTunnelConfig(
+            configJson = configJson,
+            localMixedPort = localMixedPort,
+            clashApiPort = clashPort,
+            clashApiSecret = clashSecret,
+            autoSelectMode = autoSelectMode
+        )
+    }
+
+    private suspend fun handleReloadCommand(gen: Long) {
+        if (gen != latestGeneration.get()) return
+        if (!isRunning || tunInterface == null || vpnRepository.connectionState.value !is ConnectionState.Connected) {
+            return
+        }
+        val activeId = currentProfileId ?: settingsRepository.selectedProfileId.first() ?: return
+        val activeProfile = profileRepository.getProfileById(activeId) ?: return
+        if (ProxyProfileValidator.validate(activeProfile, allowDemo = false) !is ProfileValidationResult.Valid) {
+            return
+        }
+        try {
+            activeGeneration = gen
+            val built = buildTunnelConfig(activeProfile)
+            dumpSanitizedConfig(built.configJson)
+            proxyCore.reloadConfig(built.configJson)
+            if (gen != latestGeneration.get()) return
+            activeTunnelRegistry.setActive(
+                profileId = activeProfile.id,
+                mixedPort = built.localMixedPort,
+                clashPort = built.clashApiPort,
+                clashSecret = built.clashApiSecret,
+                autoSelectMode = built.autoSelectMode
+            )
+            attachCoreStateCollector(gen)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ProxyVpnService", "Live config reload failed: ${e.message}")
+        }
+    }
+
+    private suspend fun handleStopCommand(gen: Long) {
+        val isLatest = (gen == latestGeneration.get())
+        stopVpnTunnelInternal(
+            emitDisconnected = isLatest,
+            stopServiceAtEnd = isLatest
+        )
+    }
+
+    private fun attachCoreStateCollector(gen: Long) {
+        stateCollectorJob?.cancel()
+        stateCollectorJob = serviceScope.launch {
+            var observedConnected = false
+            proxyCore.state.collect { state ->
+                if (gen != activeGeneration || gen != latestGeneration.get()) {
+                    return@collect
+                }
+                when (state) {
+                    is ConnectionState.Connected -> {
+                        observedConnected = true
+                    }
+                    is ConnectionState.Error -> {
+                        vpnRepository.updateState(state)
+                        val stopGen = latestGeneration.incrementAndGet()
+                        commandChannel.trySend(ServiceCommand.Stop(stopGen))
+                    }
+                    is ConnectionState.Disconnected -> {
+                        if (observedConnected) {
+                            vpnRepository.updateState(state)
+                            val stopGen = latestGeneration.incrementAndGet()
+                            commandChannel.trySend(ServiceCommand.Stop(stopGen))
                         }
                     }
-
-                    if (isScreenInteractive) {
-                        startTrafficTicker()
-                    }
-
-                } catch (e: Exception) {
-                    android.util.Log.e("ProxyVpnService", "startVpnTunnel error: ${e.message}", e)
-                    vpnRepository.updateState(ConnectionState.Error(e.message ?: "Failed to start VPN"))
-                    stopVpnTunnelInternal()
+                    else -> Unit
                 }
             }
         }
     }
 
-    private fun switchVpnProfile(profileId: String?) {
-        serviceScope.launch {
-            vpnMutex.withLock {
-                try {
-                    val targetProfile = if (profileId != null) {
-                        profileRepository.getProfileById(profileId)
-                    } else {
-                        val savedId = settingsRepository.selectedProfileId.first()
-                        savedId?.let { profileRepository.getProfileById(it) }
-                    } ?: return@withLock
-
-                    if (targetProfile.id == currentProfileId && vpnRepository.connectionState.value is ConnectionState.Connected) {
-                        android.util.Log.d("ProxyVpnService", "Profile is already active: ${targetProfile.name}")
-                        return@withLock
-                    }
-
-                    android.util.Log.i("ProxyVpnService", "Hot-switching to profile: ${targetProfile.name} (${targetProfile.id})")
-                    currentProfileId = targetProfile.id
-                    currentProfileName = targetProfile.name
-                    activeProfileName = targetProfile.name
-                    settingsRepository.setSelectedProfileId(targetProfile.id)
-
-                    val customRules = routingRepository.allRules.first()
-                    val routingMode = settingsRepository.routingMode.first()
-                    val targetPackages = settingsRepository.targetPackages.first()
-                    val remoteDns = settingsRepository.remoteDnsUrl.first()
-                    val fakeDns = settingsRepository.fakeDnsEnabled.first()
-                    val killSwitch = settingsRepository.killSwitchEnabled.first()
-                    val ipv6 = settingsRepository.ipv6Enabled.first()
-                    val blockQuic = settingsRepository.blockQuic.first()
-                    val powerProfileId = settingsRepository.powerProfile.first()
-                    val profileEnum = PowerProfile.fromId(powerProfileId)
-
-                    val configJson = SingBoxConfigBuilder.build(
-                        SingBoxConfigBuilder.BuildConfig(
-                            activeProfile = targetProfile,
-                            customRules = customRules,
-                            routingMode = routingMode,
-                            targetPackages = targetPackages,
-                            remoteDnsUrl = remoteDns,
-                            fakeDnsEnabled = fakeDns,
-                            killSwitchEnabled = killSwitch,
-                            localPortMixedInbound = 2080,
-                            ipv6Enabled = ipv6,
-                            blockQuic = blockQuic,
-                            logLevel = profileEnum.coreLogLevel,
-                            tunStack = profileEnum.tunStack,
-                            endpointIndependentNat = profileEnum.endpointIndependentNat
-                        )
-                    )
-                    dumpSanitizedConfig(configJson)
-                    proxyCore.reloadConfig(configJson)
-
-                    // Update UI and notification quietly with no disconnect flicker
-                    val startT = if (connectionStartTime > 0L) connectionStartTime else System.currentTimeMillis()
-                    vpnRepository.updateState(
-                        ConnectionState.Connected(
-                            profileName = targetProfile.name,
-                            connectedAt = startT
-                        )
-                    )
-                    startForegroundNotification(
-                        title = "Connected: ${targetProfile.name}",
-                        content = "Protected via Nebula"
-                    )
-                    launchConnectivityProbe(targetProfile.name, startT)
-                    android.util.Log.i("ProxyVpnService", "Hot-switch completed successfully to ${targetProfile.name}")
-
-                } catch (e: Exception) {
-                    android.util.Log.e("ProxyVpnService", "switchVpnProfile error: ${e.message}", e)
-                }
-            }
-        }
-    }
-
-    private fun stopVpnTunnel() {
-        tunnelJob?.cancel()
-        tunnelJob = null
-        teardownScope.launch {
-            try {
-                kotlinx.coroutines.withTimeout(1500L) {
-                    vpnMutex.withLock {
-                        stopVpnTunnelInternal()
-                    }
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("ProxyVpnService", "vpnMutex acquisition timed out during stop, forcing teardown: ${e.message}")
-                stopVpnTunnelInternal()
-            }
-        }
-    }
-
-    private suspend fun stopVpnTunnelInternal() {
-        android.util.Log.i("ProxyVpnService", "Stopping VPN tunnel internally...")
+    private suspend fun stopVpnTunnelInternal(
+        emitDisconnected: Boolean = true,
+        stopServiceAtEnd: Boolean = true
+    ) {
+        android.util.Log.i("ProxyVpnService", "Stopping VPN tunnel internally (emitDisconnected=$emitDisconnected, stopServiceAtEnd=$stopServiceAtEnd)...")
         probeJob?.cancel()
         probeJob = null
         stateCollectorJob?.cancel()
@@ -425,10 +651,22 @@ class ProxyVpnService : VpnService(), TunProvider {
         statsCollectorJob = null
         trafficTickerJob?.cancel()
         trafficTickerJob = null
+        activeTunnelRegistry.clear()
 
-        vpnRepository.updateState(ConnectionState.Disconnecting)
+        if (emitDisconnected && vpnRepository.connectionState.value !is ConnectionState.Disconnected) {
+            vpnRepository.updateState(ConnectionState.Disconnecting)
+        }
 
-        // 1. Immediately close TUN file descriptors so Linux kernel instantly removes tun0 and releases OS socket binds
+        // 1. Stop proxyCore FIRST so Go's sing-box closes its dup'd TUN fd and releases sockets cleanly
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                proxyCore.stop()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ProxyVpnService", "proxyCore.stop error: ${e.message}", e)
+        }
+
+        // 2. Close Java-side ParcelFileDescriptor without double-closing libbox's detached dup fd
         try {
             tunInterface?.close()
             android.util.Log.i("ProxyVpnService", "tunInterface closed successfully")
@@ -437,26 +675,10 @@ class ProxyVpnService : VpnService(), TunProvider {
         }
         tunInterface = null
 
-        if (tunNativeFd > 0) {
-            try {
-                ParcelFileDescriptor.adoptFd(tunNativeFd).close()
-            } catch (ignored: Exception) {}
-            tunNativeFd = -1
-        }
-
-        // 2. Tear down foreground service and notification immediately so system status bar key icon clears in <200ms
+        // 3. Tear down foreground service and notification cleanly
         stopForeground(STOP_FOREGROUND_REMOVE)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
         nm?.cancel(NOTIFICATION_ID)
-
-        // 3. Stop proxyCore so libbox stops forwarding and frees Go runtime memory
-        try {
-            kotlinx.coroutines.withTimeoutOrNull(1000L) {
-                proxyCore.stop()
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("ProxyVpnService", "proxyCore.stop error: ${e.message}", e)
-        }
 
         currentProfileId = null
         currentProfileName = null
@@ -464,9 +686,14 @@ class ProxyVpnService : VpnService(), TunProvider {
         activeProfileName = null
         connectionStartTime = 0L
 
-        vpnRepository.updateState(ConnectionState.Disconnected)
-        stopSelf()
-        android.util.Log.i("ProxyVpnService", "VPN tunnel stopped cleanly, key icon cleared")
+        if (emitDisconnected) {
+            vpnRepository.updateState(ConnectionState.Disconnected)
+            NebulaVpnWidgetProvider.requestUpdate(this@ProxyVpnService)
+        }
+        if (stopServiceAtEnd) {
+            stopSelf()
+        }
+        android.util.Log.i("ProxyVpnService", "VPN tunnel stopped cleanly")
     }
 
     /**
@@ -556,13 +783,24 @@ class ProxyVpnService : VpnService(), TunProvider {
             android.util.Log.w("ProxyVpnService", "Error reading dnsServerAddress: ${e.message}")
         }
 
+        // Apply allowBypass if enabled (allows companion services and socket binding to physical networks)
+        if (cachedAllowBypass) {
+            builder.allowBypass()
+        }
+
+        // Apply metered network flag if supported
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setMetered(cachedIsMetered)
+        }
+
         // Apply Split Tunneling synchronously before establish()
         SplitTunnelApplier.apply(
             builder = builder,
             packageManager = packageManager,
             ownPackageName = packageName,
             mode = cachedRoutingMode,
-            targetPackages = cachedTargetPackages
+            targetPackages = cachedTargetPackages,
+            protectWearableServices = cachedProtectWearable
         )
 
         val pfd = builder.establish()
@@ -571,12 +809,19 @@ class ProxyVpnService : VpnService(), TunProvider {
             throw IllegalStateException("VpnService.Builder.establish() returned null")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-            setUnderlyingNetworks(null)
+            if (cachedBindUnderlyingNetworks) {
+                setUnderlyingNetworks(null)
+            } else {
+                setUnderlyingNetworks(emptyArray())
+            }
         }
+        val previousPfd = tunInterface
         tunInterface = pfd
-        val nativeFd = pfd.dup().detachFd()
-        android.util.Log.i("ProxyVpnService", "TUN established successfully, native fd=$nativeFd, pfd=$pfd")
-        tunNativeFd = nativeFd
+        if (previousPfd != null && previousPfd !== pfd) {
+            runCatching { previousPfd.close() }
+        }
+        val nativeFd = pfd.fd
+        android.util.Log.i("ProxyVpnService", "TUN established successfully, fd=$nativeFd")
         isRunning = true
         activeProfileName = currentProfileName
         return nativeFd
@@ -584,13 +829,17 @@ class ProxyVpnService : VpnService(), TunProvider {
 
     override fun protect(fd: Int): Boolean {
         val res = super.protect(fd)
-        android.util.Log.d("ProxyVpnService", "Protected socket fd=$fd: $res")
+        if (!res) {
+            android.util.Log.e("ProxyVpnService", "VpnService.protect($fd) returned false")
+        }
         return res
     }
 
     override fun onRevoke() {
+        val gen = latestGeneration.incrementAndGet()
+        activeGeneration = gen
         vpnRepository.onVpnRevoked()
-        stopVpnTunnel()
+        commandChannel.trySend(ServiceCommand.Stop(gen))
     }
 
     override fun onDestroy() {
@@ -598,66 +847,45 @@ class ProxyVpnService : VpnService(), TunProvider {
             activeInstance = null
         }
         super.onDestroy()
+        activeTunnelRegistry.clear()
+        val gen = latestGeneration.incrementAndGet()
+        activeGeneration = gen
         screenReceiver?.let {
             try {
                 unregisterReceiver(it)
             } catch (_: Exception) {}
             screenReceiver = null
         }
+        commandChannel.close()
         serviceScope.cancel()
-        tunnelJob?.cancel()
-        tunnelJob = null
-        try {
-            tunInterface?.close()
-        } catch (ignored: Exception) {}
-        tunInterface = null
-
-        if (tunNativeFd > 0) {
+        cleanupScope.launch {
             try {
-                ParcelFileDescriptor.adoptFd(tunNativeFd).close()
-            } catch (ignored: Exception) {}
-            tunNativeFd = -1
-        }
-
-        teardownScope.launch {
-            try {
-                kotlinx.coroutines.withTimeoutOrNull(1000L) {
+                kotlinx.coroutines.withTimeoutOrNull(1500L) {
                     proxyCore.stop()
                 }
-            } catch (ignored: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    tunInterface?.close()
+                } catch (_: Exception) {}
+                tunInterface = null
+            }
         }
         isRunning = false
         activeProfileName = null
     }
 
-    private fun startForegroundNotification(title: String, content: String) {
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+    private enum class NotifTone { CONNECTING, CONNECTED, DEGRADED }
 
-        val disconnectIntent = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, ProxyVpnService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(this, NebulaApp.VPN_NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentIntent(pendingIntent)
-            .addAction(0, "Disconnect", disconnectIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setUsesChronometer(true)
-            .setShowWhen(true)
-            .build()
-
+    private fun startForegroundNotification(
+        title: String,
+        content: String,
+        tone: NotifTone = NotifTone.CONNECTED
+    ) {
+        lastNotifTitle = title
+        lastNotifContent = content
+        lastNotifTone = tone
+        val notification = buildForegroundNotification(title, content, tone)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -669,21 +897,25 @@ class ProxyVpnService : VpnService(), TunProvider {
         }
     }
 
-    private fun launchConnectivityProbe(profileName: String, startT: Long) {
+    private fun launchConnectivityProbe(profileName: String, startT: Long, gen: Long, proxyPort: Int) {
         probeJob?.cancel()
         probeJob = serviceScope.launch(Dispatchers.IO) {
-            // Initial warm-up for TLS / WebSocket handshake to settle
             kotlinx.coroutines.delay(1800)
-            if (vpnRepository.connectionState.value !is ConnectionState.Connected) return@launch
+            if (gen != activeGeneration || gen != latestGeneration.get() ||
+                vpnRepository.connectionState.value !is ConnectionState.Connected
+            ) return@launch
 
-            var ok = probeProxyConnectivity()
+            var ok = probeProxyConnectivity(proxyPort)
             if (!ok) {
-                // Retry once after brief pause to tolerate initial mobile packet jitter
                 kotlinx.coroutines.delay(1500)
-                if (vpnRepository.connectionState.value !is ConnectionState.Connected) return@launch
-                ok = probeProxyConnectivity()
+                if (gen != activeGeneration || gen != latestGeneration.get() ||
+                    vpnRepository.connectionState.value !is ConnectionState.Connected
+                ) return@launch
+                ok = probeProxyConnectivity(proxyPort)
             }
-            if (vpnRepository.connectionState.value !is ConnectionState.Connected) return@launch
+            if (gen != activeGeneration || gen != latestGeneration.get() ||
+                vpnRepository.connectionState.value !is ConnectionState.Connected
+            ) return@launch
 
             if (!ok) {
                 android.util.Log.w("ProxyVpnService", "Active probe failed: node $profileName dropped test packets")
@@ -696,8 +928,9 @@ class ProxyVpnService : VpnService(), TunProvider {
                     )
                 )
                 startForegroundNotification(
-                    title = "Connected: $profileName (No Internet)",
-                    content = "Proxy is not routing data. Open Doctor to diagnose."
+                    title = getString(R.string.notif_title_degraded, profileName),
+                    content = getString(R.string.notif_content_degraded),
+                    tone = NotifTone.DEGRADED
                 )
             } else {
                 android.util.Log.i("ProxyVpnService", "Active probe succeeded: node $profileName verified healthy")
@@ -710,15 +943,16 @@ class ProxyVpnService : VpnService(), TunProvider {
                     )
                 )
                 startForegroundNotification(
-                    title = "Connected: $profileName",
-                    content = "Protected via Nebula"
+                    title = getString(R.string.notif_title_connected, profileName),
+                    content = getString(R.string.notif_content_protected),
+                    tone = NotifTone.CONNECTED
                 )
             }
         }
     }
 
-    private fun probeProxyConnectivity(): Boolean {
-        val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", 2080))
+    private fun probeProxyConnectivity(proxyPort: Int = 2080): Boolean {
+        val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", proxyPort))
         val testUrls = listOf(
             "http://cp.cloudflare.com/generate_204",
             "http://connectivitycheck.gstatic.com/generate_204",
@@ -749,8 +983,10 @@ class ProxyVpnService : VpnService(), TunProvider {
 
     private var lastNotifTitle: String? = null
     private var lastNotifContent: String? = null
+    private var lastNotifTone: NotifTone? = null
     private var cachedPendingIntent: PendingIntent? = null
     private var cachedDisconnectIntent: PendingIntent? = null
+    private var cachedDoctorIntent: PendingIntent? = null
 
     private fun startTrafficTicker() {
         trafficTickerJob?.cancel()
@@ -830,9 +1066,15 @@ class ProxyVpnService : VpnService(), TunProvider {
                     val minInterval = maxOf(2500L, profileEnum.interactiveIntervalMs)
                     if (now - lastNotifUpdateTime >= minInterval) {
                         lastNotifUpdateTime = now
-                        val notifTitle = "Connected: $currentProfileName"
-                        val notifContent = "⬇ ${formatSpeed(finalRxSpeed)}   ⬆ ${formatSpeed(finalTxSpeed)}"
-                        updateForegroundNotification(notifTitle, notifContent)
+                        val name = currentProfileName ?: ""
+                        val notifTitle = getString(R.string.notif_title_connected, name)
+                        val notifContent = "↓ ${formatSpeed(finalRxSpeed)}   ↑ ${formatSpeed(finalTxSpeed)}"
+                        val tone = if ((vpnRepository.connectionState.value as? ConnectionState.Connected)?.isDegraded == true) {
+                            NotifTone.DEGRADED
+                        } else {
+                            NotifTone.CONNECTED
+                        }
+                        updateForegroundNotification(notifTitle, notifContent, tone)
                     }
                 }
             }
@@ -849,41 +1091,78 @@ class ProxyVpnService : VpnService(), TunProvider {
         return String.format(java.util.Locale.US, "%.1f MB/s", mb)
     }
 
-    private fun updateForegroundNotification(title: String, content: String) {
-        if (title == lastNotifTitle && content == lastNotifContent) {
-            return // Skip IPC if content has not changed
+    private fun buildForegroundNotification(
+        title: String,
+        content: String,
+        tone: NotifTone
+    ): Notification {
+        val pendingIntent = cachedPendingIntent ?: PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        ).also { cachedPendingIntent = it }
+
+        val disconnectIntent = cachedDisconnectIntent ?: PendingIntent.getService(
+            this,
+            1,
+            Intent(this, ProxyVpnService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_IMMUTABLE
+        ).also { cachedDisconnectIntent = it }
+
+        val smallIconRes = when (tone) {
+            NotifTone.CONNECTING -> R.drawable.ic_stat_nebula_connecting
+            NotifTone.DEGRADED -> R.drawable.ic_stat_nebula_warning
+            NotifTone.CONNECTED -> R.drawable.ic_stat_nebula
+        }
+        val accentTint = if (tone == NotifTone.DEGRADED) 0xFFF59E0B.toInt() else 0xFF38BDF8.toInt()
+
+        val builder = NotificationCompat.Builder(this, NebulaApp.VPN_NOTIFICATION_CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setSmallIcon(smallIconRes)
+            .setColor(accentTint)
+            .setContentIntent(pendingIntent)
+            .addAction(0, getString(R.string.notif_action_disconnect), disconnectIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setUsesChronometer(tone != NotifTone.CONNECTING)
+            .setShowWhen(true)
+
+        if (tone == NotifTone.DEGRADED) {
+            val doctorIntent = cachedDoctorIntent ?: PendingIntent.getActivity(
+                this,
+                2,
+                Intent(this, MainActivity::class.java).apply {
+                    putExtra(MainActivity.EXTRA_OPEN_SCREEN, "doctor")
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            ).also { cachedDoctorIntent = it }
+            builder.addAction(0, getString(R.string.notif_action_diagnose), doctorIntent)
+        }
+
+        return builder.build()
+    }
+
+    private fun updateForegroundNotification(
+        title: String,
+        content: String,
+        tone: NotifTone = NotifTone.CONNECTED
+    ) {
+        if (title == lastNotifTitle && content == lastNotifContent && tone == lastNotifTone) {
+            return // Skip IPC if content and icon tone have not changed
         }
         lastNotifTitle = title
         lastNotifContent = content
+        lastNotifTone = tone
 
         try {
-            val pendingIntent = cachedPendingIntent ?: PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            ).also { cachedPendingIntent = it }
-
-            val disconnectIntent = cachedDisconnectIntent ?: PendingIntent.getService(
-                this,
-                1,
-                Intent(this, ProxyVpnService::class.java).apply { action = ACTION_STOP },
-                PendingIntent.FLAG_IMMUTABLE
-            ).also { cachedDisconnectIntent = it }
-
-            val notification = NotificationCompat.Builder(this, NebulaApp.VPN_NOTIFICATION_CHANNEL_ID)
-                .setContentTitle(title)
-                .setContentText(content)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentIntent(pendingIntent)
-                .addAction(0, "Disconnect", disconnectIntent)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setUsesChronometer(true)
-                .setShowWhen(true)
-                .build()
-
+            val notification = buildForegroundNotification(title, content, tone)
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             notificationManager.notify(NOTIFICATION_ID, notification)
         } catch (e: Exception) {
@@ -897,7 +1176,10 @@ class ProxyVpnService : VpnService(), TunProvider {
             val sanitized = configJson
                 .replace(Regex("\"uuid\"\\s*:\\s*\"[^\"]+\""), "\"uuid\": \"[REDACTED]\"")
                 .replace(Regex("\"password\"\\s*:\\s*\"[^\"]+\""), "\"password\": \"[REDACTED]\"")
+                .replace(Regex("\"private_key\"\\s*:\\s*\"[^\"]+\""), "\"private_key\": \"[REDACTED]\"")
                 .replace(Regex("\"public_key\"\\s*:\\s*\"[^\"]+\""), "\"public_key\": \"[REDACTED]\"")
+                .replace(Regex("\"pre_shared_key\"\\s*:\\s*\"[^\"]+\""), "\"pre_shared_key\": \"[REDACTED]\"")
+                .replace(Regex("\"secret\"\\s*:\\s*\"[^\"]+\""), "\"secret\": \"[REDACTED]\"")
             val targetFile = java.io.File(filesDir, "last_generated_config.json")
             targetFile.writeText(sanitized)
             android.util.Log.d("ProxyVpnService", "Dumped sanitized sing-box config (${sanitized.length} chars) to ${targetFile.name}")

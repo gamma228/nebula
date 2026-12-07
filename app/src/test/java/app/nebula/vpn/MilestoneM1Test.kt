@@ -1,23 +1,18 @@
 package app.nebula.vpn
 
-import app.nebula.vpn.core.proxy.CoreFactory
-import app.nebula.vpn.core.proxy.CoreType
-import app.nebula.vpn.core.proxy.TunProvider
-import app.nebula.vpn.core.proxy.XrayCore
-import io.mockk.mockk
-import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
+import app.nebula.vpn.core.proxy.ActiveTunnelRegistry
+import app.nebula.vpn.core.proxy.ProxyProfileValidator
+import app.nebula.vpn.core.proxy.ProfileValidationResult
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 
 /**
- * Milestone M1 Acceptance Tests:
- * - Section D: Static guards (no Thread.sleep in production, no GlobalScope, no delay(0))
- * - Section E1: ProxyCore abstraction with TWO engines (sing-box integrated, Xray-core documented stub)
- * - Section E1: App refuses to open tunnel without working engine (never blackholes traffic)
+ * Static guards & single-engine sing-box architecture checks:
+ * - Zero Thread.sleep, GlobalScope, or delay(0) in production code
+ * - Zero dead Tor / XrayCore / StubProxyCore references in production code
+ * - App refuses to open tunnel without a valid profile
  */
 class MilestoneM1Test {
 
@@ -92,26 +87,31 @@ class MilestoneM1Test {
     }
 
     @Test
-    fun `proxy core abstraction supports two engine types`() {
-        val values = CoreType.values()
-        assertEquals(2, values.size)
-        assertTrue(values.contains(CoreType.SING_BOX))
-        assertTrue(values.contains(CoreType.XRAY))
+    fun `static guard - zero legacy Tor Xray or StubProxyCore in production code`() {
+        val srcDir = File("src/main/java")
+        val kotlinFiles = srcDir.walkTopDown().filter { it.extension == "kt" }.toList()
+        assertTrue(kotlinFiles.isNotEmpty())
+        val forbidden = listOf("XrayCore", "StubProxyCore", "onionmasq", "core.tor.")
+        val violations = mutableListOf<String>()
+        for (file in kotlinFiles) {
+            file.readLines().forEachIndexed { idx, line ->
+                val trimmed = line.trim()
+                if (!trimmed.startsWith("//") && !trimmed.startsWith("*")) {
+                    for (token in forbidden) {
+                        if (line.contains(token)) {
+                            violations.add("${file.name}:${idx + 1} ($token)")
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue("Found legacy core tokens:\n${violations.joinToString("\n")}", violations.isEmpty())
     }
 
     @Test
-    fun `xray core refuses to open tunnel when native engine unbundled`() = runTest {
-        val xray = XrayCore()
-        val mockTunProvider = mockk<TunProvider>(relaxed = true)
-
-        try {
-            xray.start("{}", mockTunProvider)
-            fail("XrayCore must refuse to open tunnel without native library bundled")
-        } catch (e: IllegalStateException) {
-            assertTrue(
-                "Exception must cite REAL ENGINE NOT INTEGRATED",
-                e.message?.contains("REAL ENGINE NOT INTEGRATED") == true
-            )
-        }
+    fun `validator refuses null profile and registry defaults inactive`() {
+        val registry = ActiveTunnelRegistry()
+        assertFalse(registry.isVpnActive)
+        assertTrue(ProxyProfileValidator.validate(null) is ProfileValidationResult.Invalid)
     }
 }

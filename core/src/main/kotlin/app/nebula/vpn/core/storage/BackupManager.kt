@@ -40,6 +40,8 @@ object BackupManager {
     private const val PBKDF2_ALGO = "PBKDF2WithHmacSHA256"
     private const val AES_GCM_ALGO = "AES/GCM/NoPadding"
     private const val ITERATIONS = 100_000
+    private const val MIN_ITERATIONS = 50_000
+    private const val MAX_ITERATIONS = 1_000_000
     private const val KEY_LEN_BITS = 256
     private const val SALT_LEN_BYTES = 16
     private const val IV_LEN_BYTES = 12
@@ -93,10 +95,14 @@ object BackupManager {
             requireNotNull(envelope.saltBase64) { "Missing salt in encrypted backup" }
             requireNotNull(envelope.ivBase64) { "Missing IV in encrypted backup" }
 
+            val iterations = envelope.iterations ?: ITERATIONS
+            require(iterations in MIN_ITERATIONS..MAX_ITERATIONS) {
+                "Unsupported KDF iteration count: $iterations"
+            }
             val salt = Base64.getDecoder().decode(envelope.saltBase64)
             val iv = Base64.getDecoder().decode(envelope.ivBase64)
             val ciphertext = Base64.getDecoder().decode(envelope.payloadBase64)
-            val key = deriveKey(password, salt, envelope.iterations ?: ITERATIONS)
+            val key = deriveKey(password, salt, iterations)
 
             val cipher = Cipher.getInstance(AES_GCM_ALGO)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_LEN_BITS, iv))
@@ -125,9 +131,19 @@ object BackupManager {
     }
 
     private fun deriveKey(password: String, salt: ByteArray, iterations: Int = ITERATIONS): SecretKeySpec {
-        val spec = PBEKeySpec(password.toCharArray(), salt, iterations, KEY_LEN_BITS)
-        val factory = SecretKeyFactory.getInstance(PBKDF2_ALGO)
-        val keyBytes = factory.generateSecret(spec).encoded
-        return SecretKeySpec(keyBytes, "AES")
+        val chars = password.toCharArray()
+        val spec = PBEKeySpec(chars, salt, iterations, KEY_LEN_BITS)
+        try {
+            val factory = SecretKeyFactory.getInstance(PBKDF2_ALGO)
+            val keyBytes = factory.generateSecret(spec).encoded
+            try {
+                return SecretKeySpec(keyBytes, "AES")
+            } finally {
+                keyBytes.fill(0)
+            }
+        } finally {
+            spec.clearPassword()
+            chars.fill('\u0000')
+        }
     }
 }

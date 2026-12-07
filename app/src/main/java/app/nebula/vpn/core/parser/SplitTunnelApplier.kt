@@ -27,10 +27,19 @@ object SplitTunnelApplier {
         ownPackageName: String,
         mode: AppRoutingMode,
         targetPackages: Collection<String>,
-        knownInstalledPackages: Set<String>? = null
+        knownInstalledPackages: Set<String>? = null,
+        protectWearableServices: Boolean = false
     ): ApplyResult {
         val applied = mutableListOf<String>()
         val missing = mutableListOf<String>()
+
+        val companionPackages = listOf(
+            "com.google.android.gms",
+            "com.samsung.accessory",
+            "com.samsung.android.app.watchmanager",
+            "com.sec.android.app.shealth",
+            "com.android.bluetooth"
+        )
 
         when (mode) {
             AppRoutingMode.GLOBAL -> {
@@ -49,11 +58,18 @@ object SplitTunnelApplier {
             }
             AppRoutingMode.FORWARD_APPS -> {
                 // Whitelist: ONLY addAllowedApplication
-                val packagesToAllow = if (targetPackages.isEmpty()) {
+                val basePackages = if (targetPackages.isEmpty()) {
                     // Safety: empty whitelist falls back to own package, never all apps
                     listOf(ownPackageName)
                 } else {
                     targetPackages.toList()
+                }
+
+                // If protectWearableServices is true, include wearable companion services so paired smartwatch traffic is not dropped
+                val packagesToAllow = if (protectWearableServices) {
+                    (basePackages + companionPackages).distinct()
+                } else {
+                    basePackages
                 }
 
                 for (pkg in packagesToAllow) {

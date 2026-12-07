@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.nebula.vpn.core.model.AppRoutingMode
-import app.nebula.vpn.core.engine.EngineType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -36,11 +35,18 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_BLOCK_QUIC = booleanPreferencesKey("block_quic")
         private val KEY_POWER_PROFILE = stringPreferencesKey("power_profile")
         private val KEY_SHOW_SPEED_IN_NOTIF = booleanPreferencesKey("show_speed_in_notif")
-        private val KEY_ACTIVE_ENGINE = stringPreferencesKey("active_engine")
-        private val KEY_TOR_BRIDGE_TYPE = stringPreferencesKey("tor_bridge_type")
-        private val KEY_TOR_CUSTOM_BRIDGES = stringPreferencesKey("tor_custom_bridges")
-        private val KEY_TOR_CARRIER_ENABLED = booleanPreferencesKey("tor_carrier_enabled")
-        private val KEY_TOR_CARRIER_PROFILE_ID = stringPreferencesKey("tor_carrier_profile_id")
+        private val KEY_ALLOW_BYPASS = booleanPreferencesKey("allow_bypass")
+        private val KEY_BIND_UNDERLYING_NETWORKS = booleanPreferencesKey("bind_underlying_networks")
+        private val KEY_IS_METERED = booleanPreferencesKey("is_metered")
+        private val KEY_PROTECT_WEARABLE = booleanPreferencesKey("protect_wearable")
+        private val KEY_LAN_SHARING_ENABLED = booleanPreferencesKey("lan_sharing_enabled")
+        private val KEY_LAN_SHARING_PORT = intPreferencesKey("lan_sharing_port")
+        private val KEY_LAN_SHARING_PASSWORD = stringPreferencesKey("lan_sharing_password")
+        private val KEY_IPV6_MODE = stringPreferencesKey("ipv6_mode")
+        private val KEY_AUTO_SELECT_MODE = stringPreferencesKey("auto_select_mode")
+        private val KEY_TLS_FRAGMENT_ENABLED = booleanPreferencesKey("tls_fragment_enabled")
+        private val KEY_CLASH_API_ENABLED = booleanPreferencesKey("clash_api_enabled")
+        private val KEY_SUBSCRIPTION_AUTO_UPDATE_HOURS = intPreferencesKey("subscription_auto_update_hours")
     }
 
     val selectedProfileId: Flow<String?> = context.dataStore.data.map { it[KEY_SELECTED_PROFILE_ID] }
@@ -133,9 +139,53 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[KEY_IPV6_ENABLED] = enabled }
     }
 
-    val blockQuic: Flow<Boolean> = context.dataStore.data.map { it[KEY_BLOCK_QUIC] ?: true }
+    val blockQuic: Flow<Boolean> = context.dataStore.data.map { it[KEY_BLOCK_QUIC] ?: false }
     suspend fun setBlockQuic(enabled: Boolean) {
         context.dataStore.edit { it[KEY_BLOCK_QUIC] = enabled }
+    }
+
+    val allowBypass: Flow<Boolean> = context.dataStore.data.map { it[KEY_ALLOW_BYPASS] ?: true }
+    suspend fun setAllowBypass(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_ALLOW_BYPASS] = enabled }
+    }
+
+    val bindUnderlyingNetworks: Flow<Boolean> = context.dataStore.data.map { it[KEY_BIND_UNDERLYING_NETWORKS] ?: true }
+    suspend fun setBindUnderlyingNetworks(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_BIND_UNDERLYING_NETWORKS] = enabled }
+    }
+
+    val isMetered: Flow<Boolean> = context.dataStore.data.map { it[KEY_IS_METERED] ?: false }
+    suspend fun setIsMetered(metered: Boolean) {
+        context.dataStore.edit { it[KEY_IS_METERED] = metered }
+    }
+
+    val protectWearable: Flow<Boolean> = context.dataStore.data.map { it[KEY_PROTECT_WEARABLE] ?: true }
+    suspend fun setProtectWearable(protect: Boolean) {
+        context.dataStore.edit { it[KEY_PROTECT_WEARABLE] = protect }
+    }
+
+    val lanSharingEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_LAN_SHARING_ENABLED] ?: false }
+    suspend fun setLanSharingEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_LAN_SHARING_ENABLED] = enabled }
+    }
+
+    val lanSharingPort: Flow<Int> = context.dataStore.data.map { it[KEY_LAN_SHARING_PORT] ?: 2081 }
+    suspend fun setLanSharingPort(port: Int) {
+        context.dataStore.edit { it[KEY_LAN_SHARING_PORT] = port }
+    }
+
+    val lanSharingPassword: Flow<String> = context.dataStore.data.map {
+        val raw = it[KEY_LAN_SHARING_PASSWORD] ?: ""
+        if (raw.isEmpty()) "" else app.nebula.vpn.core.crypto.SecretBox.decrypt(raw)
+    }
+    suspend fun setLanSharingPassword(password: String) {
+        val stored = if (password.isEmpty()) "" else app.nebula.vpn.core.crypto.SecretBox.encrypt(password)
+        context.dataStore.edit { it[KEY_LAN_SHARING_PASSWORD] = stored }
+    }
+
+    val ipv6Mode: Flow<String> = context.dataStore.data.map { it[KEY_IPV6_MODE] ?: "OFF" }
+    suspend fun setIpv6Mode(mode: String) {
+        context.dataStore.edit { it[KEY_IPV6_MODE] = mode }
     }
 
     val powerProfile: Flow<String> = context.dataStore.data.map { it[KEY_POWER_PROFILE] ?: "BALANCED" }
@@ -148,38 +198,24 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[KEY_SHOW_SPEED_IN_NOTIF] = enabled }
     }
 
-    val activeEngine: Flow<EngineType> = context.dataStore.data.map {
-        val raw = it[KEY_ACTIVE_ENGINE] ?: EngineType.SING_BOX.name
-        try {
-            EngineType.valueOf(raw)
-        } catch (e: Exception) {
-            EngineType.SING_BOX
-        }
-    }
-    suspend fun setActiveEngine(engine: EngineType) {
-        context.dataStore.edit { it[KEY_ACTIVE_ENGINE] = engine.name }
+    val autoSelectMode: Flow<String> = context.dataStore.data.map { it[KEY_AUTO_SELECT_MODE] ?: "SINGLE" }
+    suspend fun setAutoSelectMode(mode: String) {
+        context.dataStore.edit { it[KEY_AUTO_SELECT_MODE] = mode }
     }
 
-    val torBridgeType: Flow<String> = context.dataStore.data.map { it[KEY_TOR_BRIDGE_TYPE] ?: "vanilla" }
-    suspend fun setTorBridgeType(type: String) {
-        context.dataStore.edit { it[KEY_TOR_BRIDGE_TYPE] = type }
+    val tlsFragmentEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_TLS_FRAGMENT_ENABLED] ?: true }
+    suspend fun setTlsFragmentEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_TLS_FRAGMENT_ENABLED] = enabled }
     }
 
-    val torCustomBridges: Flow<String> = context.dataStore.data.map { it[KEY_TOR_CUSTOM_BRIDGES] ?: "" }
-    suspend fun setTorCustomBridges(bridges: String) {
-        context.dataStore.edit { it[KEY_TOR_CUSTOM_BRIDGES] = bridges }
+    val clashApiEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_CLASH_API_ENABLED] ?: true }
+    suspend fun setClashApiEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_CLASH_API_ENABLED] = enabled }
     }
 
-    val torCarrierEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_TOR_CARRIER_ENABLED] ?: false }
-    suspend fun setTorCarrierEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_TOR_CARRIER_ENABLED] = enabled }
-    }
-
-    val torCarrierProfileId: Flow<String?> = context.dataStore.data.map { it[KEY_TOR_CARRIER_PROFILE_ID] }
-    suspend fun setTorCarrierProfileId(id: String?) {
-        context.dataStore.edit {
-            if (id != null) it[KEY_TOR_CARRIER_PROFILE_ID] = id else it.remove(KEY_TOR_CARRIER_PROFILE_ID)
-        }
+    val subscriptionAutoUpdateHours: Flow<Int> = context.dataStore.data.map { it[KEY_SUBSCRIPTION_AUTO_UPDATE_HOURS] ?: 12 }
+    suspend fun setSubscriptionAutoUpdateHours(hours: Int) {
+        context.dataStore.edit { it[KEY_SUBSCRIPTION_AUTO_UPDATE_HOURS] = hours.coerceIn(0, 168) }
     }
 
     suspend fun clearAll() {

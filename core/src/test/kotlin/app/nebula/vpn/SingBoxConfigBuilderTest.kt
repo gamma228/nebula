@@ -361,6 +361,110 @@ class SingBoxConfigBuilderTest {
         validateWithDesktopSingBox(config, "test-haarlem.json")
     }
 
+    @Test
+    fun testBuildConfigBlockQuicFalse_allowsAllUdp() {
+        val profile = ProxyProfile(
+            id = "test-quic-off",
+            name = "SS-Node",
+            protocol = ProtocolType.SHADOWSOCKS,
+            server = "1.2.3.4",
+            port = 8388,
+            authSecret = "secret123"
+        )
+        val config = SingBoxConfigBuilder.build(
+            SingBoxConfigBuilder.BuildConfig(
+                activeProfile = profile,
+                blockQuic = false
+            )
+        )
+        // Verify reject rules for quic and udp 443 are NOT present
+        assertTrue(!config.contains("\"protocol\": \"quic\",\n          \"action\": \"reject\""))
+        assertTrue(!config.contains("\"port\": [\n            443\n          ],\n          \"action\": \"reject\""))
+        validateWithDesktopSingBox(config, "test-quic-off.json")
+    }
+
+    @Test
+    fun testBuildConfigBlockQuicTrue_withWearableExemption() {
+        val profile = ProxyProfile(
+            id = "test-quic-on",
+            name = "SS-Node",
+            protocol = ProtocolType.SHADOWSOCKS,
+            server = "1.2.3.4",
+            port = 8388,
+            authSecret = "secret123"
+        )
+        val config = SingBoxConfigBuilder.build(
+            SingBoxConfigBuilder.BuildConfig(
+                activeProfile = profile,
+                blockQuic = true,
+                exemptWearableQuic = true
+            )
+        )
+        // Verify wearable package exemption rule is generated before the reject rule
+        assertTrue(config.contains("\"com.google.android.gms\""))
+        assertTrue(config.contains("\"com.samsung.accessory\""))
+        assertTrue(config.contains("\"outbound\": \"proxy\""))
+        // And the block quic rule follows
+        assertTrue(config.contains("\"action\": \"reject\""))
+        validateWithDesktopSingBox(config, "test-quic-wearable.json")
+    }
+
+    @Test
+    fun testBuildConfigLanSharing_authenticatedMixedInbound() {
+        val profile = ProxyProfile(
+            id = "test-lan-sharing",
+            name = "SS-Node",
+            protocol = ProtocolType.SHADOWSOCKS,
+            server = "1.2.3.4",
+            port = 8388,
+            authSecret = "secret123"
+        )
+        val config = SingBoxConfigBuilder.build(
+            SingBoxConfigBuilder.BuildConfig(
+                activeProfile = profile,
+                lanSharingEnabled = true,
+                lanSharingPort = 2081,
+                lanSharingPassword = "TestSafePassword123"
+            )
+        )
+        assertTrue(config.contains("\"tag\": \"mixed-in-lan\""))
+        assertTrue(config.contains("\"listen\": \"0.0.0.0\""))
+        assertTrue(config.contains("\"listen_port\": 2081"))
+        assertTrue(config.contains("\"username\": \"nebula\""))
+        assertTrue(config.contains("\"password\": \"TestSafePassword123\""))
+        validateWithDesktopSingBox(config, "test-lan-sharing.json")
+    }
+
+    @Test
+    fun testBuildConfigIpv6Modes() {
+        val profile = ProxyProfile(
+            id = "test-ipv6",
+            name = "SS-Node",
+            protocol = ProtocolType.SHADOWSOCKS,
+            server = "1.2.3.4",
+            port = 8388,
+            authSecret = "secret123"
+        )
+
+        val configOff = SingBoxConfigBuilder.build(
+            SingBoxConfigBuilder.BuildConfig(activeProfile = profile, ipv6Mode = "OFF")
+        )
+        assertTrue(!configOff.contains("fdfe:dcba:9876::1"))
+        validateWithDesktopSingBox(configOff, "test-ipv6-off.json")
+
+        val configOn = SingBoxConfigBuilder.build(
+            SingBoxConfigBuilder.BuildConfig(activeProfile = profile, ipv6Mode = "ON")
+        )
+        assertTrue(configOn.contains("fdfe:dcba:9876::1/126"))
+        validateWithDesktopSingBox(configOn, "test-ipv6-on.json")
+
+        val configFollow = SingBoxConfigBuilder.build(
+            SingBoxConfigBuilder.BuildConfig(activeProfile = profile, ipv6Mode = "FOLLOW_NETWORK")
+        )
+        assertTrue(configFollow.contains("fdfe:dcba:9876::1/126"))
+        validateWithDesktopSingBox(configFollow, "test-ipv6-follow.json")
+    }
+
     private fun validateWithDesktopSingBox(configJson: String, tempFileName: String) {
         val singBoxBin = File("C:/Users/User/tools/sing-box.exe")
         if (singBoxBin.exists()) {

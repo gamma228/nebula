@@ -10,7 +10,7 @@ data class ProfileEntity(
     val protocol: String,
     val server: String,
     val port: Int,
-    val encryptedSecret: String, // Keystore-encrypted auth secret/UUID
+    val encryptedSecret: String, // Keystore-encrypted auth secret/UUID/WG private key
     val encryption: String,
     val tlsJson: String,
     val transportJson: String,
@@ -20,5 +20,9 @@ data class ProfileEntity(
     val lastPingMs: Long?,
     val updatedAt: Long,
     val packetEncoding: String = "xudp",
-    val headerType: String = ""
+    val headerType: String = "",
+    val wireGuardJson: String = "",
+    val obfsPassword: String = "",
+    val upMbps: Int = 0,
+    val downMbps: Int = 0
 )

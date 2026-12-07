@@ -1,10 +1,9 @@
 package app.nebula.vpn.desktop.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,427 +13,896 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nebula.vpn.core.builder.AutoSelectMode
+import app.nebula.vpn.core.model.SurfaceStyle
 import app.nebula.vpn.core.model.ThemeMode
+import app.nebula.vpn.core.proxy.ProbeMethod
 import app.nebula.vpn.desktop.i18n.AppLanguage
 import app.nebula.vpn.desktop.i18n.DesktopStrings
 import app.nebula.vpn.desktop.state.DesktopAppState
 import app.nebula.vpn.desktop.theme.DesktopThemePreset
+import app.nebula.vpn.desktop.theme.LocalDesktopSurfaceTokens
 import app.nebula.vpn.desktop.theme.parseHexColor
+import app.nebula.vpn.desktop.ui.components.FullCustomColorPicker
+import app.nebula.vpn.desktop.ui.components.NebulaBadge
+import app.nebula.vpn.desktop.ui.components.NebulaCard
+import app.nebula.vpn.desktop.ui.components.NebulaChoiceChip
+import app.nebula.vpn.desktop.ui.components.NebulaSectionTitle
+import app.nebula.vpn.desktop.ui.components.NebulaSegmentedTabs
+import app.nebula.vpn.desktop.ui.components.NebulaTextField
+import app.nebula.vpn.desktop.ui.components.NebulaToggleRow
+import app.nebula.vpn.desktop.ui.components.ThemeGalleryDialog
+import java.awt.Desktop
 import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(state: DesktopAppState) {
     val lang = state.currentLanguage
+    val tokens = LocalDesktopSurfaceTokens.current
     val scrollState = rememberScrollState()
+
+    var showThemeGallery by remember { mutableStateOf(false) }
+    var showColorPicker by remember { mutableStateOf(state.currentThemePreset == DesktopThemePreset.CUSTOM) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    // Buffered text inputs so editing DNS/MTU/Ports never restarts the tunnel per keystroke
+    var dnsInput by remember(state.remoteDnsUrl) { mutableStateOf(state.remoteDnsUrl) }
+    var mtuInput by remember(state.tunMtu) { mutableStateOf(state.tunMtu.toString()) }
+    var mixedPortInput by remember(state.mixedInboundPort) { mutableStateOf(state.mixedInboundPort.toString()) }
+    var clashPortInput by remember(state.clashApiPort) { mutableStateOf(state.clashApiPort.toString()) }
+    var lanPortInput by remember(state.lanSharingPort) { mutableStateOf(state.lanSharingPort.toString()) }
+    var lanPasswordInput by remember(state.lanSharingPassword) { mutableStateOf(state.lanSharingPassword) }
+    val localLanIp = remember { state.detectLocalLanIp() }
+    var backupPassword by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = DesktopStrings.get("nav_settings", lang),
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
+        // Header + Status Feedback
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = DesktopStrings.get("nav_settings", lang),
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (statusBanner != null) {
+                NebulaBadge(text = statusBanner!!, tint = tokens.success, backgroundAlpha = 0.18f)
+            }
+        }
+
+        // Categorized Tabs (Clean, Fast, No Endless Wall of Controls)
+        NebulaSegmentedTabs(
+            tabs = listOf(
+                DesktopStrings.get("tab_appearance", lang),
+                DesktopStrings.get("tab_tunnel", lang),
+                DesktopStrings.get("tab_system", lang),
+                DesktopStrings.get("tab_backup", lang)
+            ),
+            selectedIndex = state.settingsTabIndex,
+            onSelect = { state.settingsTabIndex = it },
+            modifier = Modifier.fillMaxWidth()
         )
 
-        // 1. Appearance / Theme & Customization (Phone Parity)
-        SettingsSection(title = DesktopStrings.get("settings_theme", lang)) {
-            // Theme Mode: Dark / AMOLED / Light
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ThemeChip(DesktopStrings.get("theme_dark", lang), state.currentThemeMode == ThemeMode.DARK) {
-                    state.currentThemeMode = ThemeMode.DARK
-                    state.persistSettings()
-                }
-                ThemeChip(DesktopStrings.get("theme_oled", lang), state.currentThemeMode == ThemeMode.AMOLED) {
-                    state.currentThemeMode = ThemeMode.AMOLED
-                    state.persistSettings()
-                }
-                ThemeChip(DesktopStrings.get("theme_light", lang), state.currentThemeMode == ThemeMode.LIGHT) {
-                    state.currentThemeMode = ThemeMode.LIGHT
-                    state.persistSettings()
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Color Presets (6 stylish palettes + Custom)
-            Text(DesktopStrings.get("theme_preset", lang), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                DesktopThemePreset.entries.forEach { preset ->
-                    val isSelected = state.currentThemePreset == preset
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceVariant
-                            )
-                            .clickable {
-                                state.setThemePreset(preset)
+        // Tab Body
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            when (state.settingsTabIndex) {
+                // =========================================================
+                // TAB 0: APPEARANCE & CUSTOMIZATION
+                // =========================================================
+                0 -> {
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("settings_theme", lang),
+                            icon = Icons.Default.Palette,
+                            trailing = {
+                                OutlinedButton(
+                                    onClick = { showThemeGallery = true },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(DesktopStrings.get("open_theme_gallery", lang), fontSize = 12.sp)
+                                }
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(parseHexColor(preset.primaryHex))
+                        )
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // Theme Mode: Dark / OLED / Light / System
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("theme_dark", lang),
+                                isSelected = state.currentThemeMode == ThemeMode.DARK,
+                                onClick = {
+                                    state.currentThemeMode = ThemeMode.DARK
+                                    state.persistSettings(reloadTunnel = false)
+                                }
                             )
-                            Spacer(Modifier.width(6.dp))
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("theme_oled", lang),
+                                isSelected = state.currentThemeMode == ThemeMode.AMOLED,
+                                onClick = {
+                                    state.currentThemeMode = ThemeMode.AMOLED
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("theme_light", lang),
+                                isSelected = state.currentThemeMode == ThemeMode.LIGHT,
+                                onClick = {
+                                    state.currentThemeMode = ThemeMode.LIGHT
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("theme_system", lang),
+                                isSelected = state.currentThemeMode == ThemeMode.SYSTEM,
+                                onClick = {
+                                    state.currentThemeMode = ThemeMode.SYSTEM
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+                        HorizontalDivider(color = tokens.cardBorder)
+                        Spacer(Modifier.height(14.dp))
+
+                        // Surface Style: Glass / Solid / Outlined
+                        Text(
+                            text = DesktopStrings.get("surface_style", lang),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("surface_glass", lang),
+                                isSelected = state.surfaceStyle == SurfaceStyle.GLASS,
+                                onClick = {
+                                    state.surfaceStyle = SurfaceStyle.GLASS
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("surface_solid", lang),
+                                isSelected = state.surfaceStyle == SurfaceStyle.SOLID,
+                                onClick = {
+                                    state.surfaceStyle = SurfaceStyle.SOLID
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("surface_outlined", lang),
+                                isSelected = state.surfaceStyle == SurfaceStyle.OUTLINED,
+                                onClick = {
+                                    state.surfaceStyle = SurfaceStyle.OUTLINED
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+                        HorizontalDivider(color = tokens.cardBorder)
+                        Spacer(Modifier.height(14.dp))
+
+                        // Color Presets (FlowRow — wraps cleanly, never clips!)
+                        Text(
+                            text = DesktopStrings.get("theme_preset", lang),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            DesktopThemePreset.entries.forEach { preset ->
+                                val isSelected = state.currentThemePreset == preset
+                                val dotColor = if (preset == DesktopThemePreset.CUSTOM) {
+                                    parseHexColor(state.customAccentHex)
+                                } else {
+                                    parseHexColor(preset.primaryHex)
+                                }
+                                NebulaChoiceChip(
+                                    label = DesktopStrings.get(preset.displayNameKey, lang),
+                                    isSelected = isSelected,
+                                    leadingDotColor = dotColor,
+                                    onClick = {
+                                        state.setThemePreset(preset)
+                                        showColorPicker = preset == DesktopThemePreset.CUSTOM
+                                    }
+                                )
+                            }
+                        }
+
+                        if (showColorPicker || state.currentThemePreset == DesktopThemePreset.CUSTOM) {
+                            Spacer(Modifier.height(14.dp))
+                            FullCustomColorPicker(
+                                currentHex = state.customAccentHex,
+                                onColorChanged = { hex -> state.setCustomAccent(hex) },
+                                language = lang
+                            )
+                        }
+                    }
+
+                    // Wallpaper Card
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("settings_wallpaper", lang),
+                            icon = Icons.Default.Image
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = {
+                                    val chooser = JFileChooser().apply {
+                                        dialogTitle = DesktopStrings.get("settings_pick_wallpaper", lang)
+                                        fileFilter = FileNameExtensionFilter(
+                                            "Image files (*.png, *.jpg, *.jpeg, *.webp)",
+                                            "png", "jpg", "jpeg", "webp"
+                                        )
+                                    }
+                                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        state.setWallpaper(chooser.selectedFile.absolutePath)
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(DesktopStrings.get("settings_pick_wallpaper", lang), fontSize = 12.5.sp)
+                            }
+
+                            if (state.backgroundImagePath != null) {
+                                OutlinedButton(
+                                    onClick = { state.setWallpaper(null) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(DesktopStrings.get("settings_clear_wallpaper", lang), fontSize = 12.5.sp)
+                                }
+                            }
+                        }
+
+                        if (state.backgroundImagePath != null) {
+                            Spacer(Modifier.height(12.dp))
                             Text(
-                                text = DesktopStrings.get(preset.displayNameKey, lang),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                text = "${DesktopStrings.get("settings_wallpaper_dim", lang)}: ${(state.backgroundDimAlpha * 100).toInt()}%",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = state.backgroundDimAlpha,
+                                onValueChange = { state.setWallpaperDim(it) },
+                                valueRange = 0.05f..0.90f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                 }
-            }
 
-            // Custom Accent Color input if CUSTOM preset selected
-            if (state.currentThemePreset == DesktopThemePreset.CUSTOM) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(parseHexColor(state.customAccentHex))
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    OutlinedTextField(
-                        value = state.customAccentHex,
-                        onValueChange = { state.setCustomAccent(it) },
-                        label = { Text(DesktopStrings.get("settings_custom_accent", lang)) },
-                        modifier = Modifier.width(180.dp),
-                        singleLine = true
-                    )
-                }
-            }
+                // =========================================================
+                // TAB 1: TUNNEL, ANTI-DPI, DNS & PORTS
+                // =========================================================
+                1 -> {
+                    // Mode, Auto-Select Strategy, Ping Probe
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("settings_connection_mode", lang),
+                            subtitle = DesktopStrings.get("mode_tun_hint", lang),
+                            icon = Icons.Default.Tune
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("mode_system_proxy", lang),
+                                isSelected = state.connectionMode == "SYSTEM_PROXY",
+                                onClick = {
+                                    state.connectionMode = "SYSTEM_PROXY"
+                                    state.persistSettings(reloadTunnel = true)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("mode_tun", lang),
+                                isSelected = state.connectionMode == "TUN",
+                                onClick = {
+                                    state.connectionMode = "TUN"
+                                    state.persistSettings(reloadTunnel = true)
+                                }
+                            )
+                        }
 
-            Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = tokens.cardBorder)
+                        Spacer(Modifier.height(12.dp))
 
-            // Custom Background Wallpaper (Image + Dimming)
-            Text(DesktopStrings.get("settings_wallpaper", lang), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = {
-                    val chooser = JFileChooser().apply {
-                        dialogTitle = "Select Background Image"
-                        fileFilter = FileNameExtensionFilter("Image files (*.png, *.jpg, *.jpeg, *.webp)", "png", "jpg", "jpeg", "webp")
+                        Text(
+                            text = DesktopStrings.get("strategy_title", lang),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("strategy_single", lang),
+                                isSelected = state.autoSelectMode == AutoSelectMode.SINGLE,
+                                onClick = {
+                                    state.autoSelectMode = AutoSelectMode.SINGLE
+                                    state.persistSettings(reloadTunnel = true)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("strategy_auto", lang),
+                                isSelected = state.autoSelectMode == AutoSelectMode.URL_TEST,
+                                onClick = {
+                                    state.autoSelectMode = AutoSelectMode.URL_TEST
+                                    state.persistSettings(reloadTunnel = true)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("strategy_failover", lang),
+                                isSelected = state.autoSelectMode == AutoSelectMode.FALLBACK,
+                                onClick = {
+                                    state.autoSelectMode = AutoSelectMode.FALLBACK
+                                    state.persistSettings(reloadTunnel = true)
+                                }
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = tokens.cardBorder)
+                        Spacer(Modifier.height(12.dp))
+
+                        Text(
+                            text = DesktopStrings.get("probe_method", lang),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("probe_tcp", lang),
+                                isSelected = state.probeMethod == ProbeMethod.TCP_HANDSHAKE,
+                                onClick = {
+                                    state.probeMethod = ProbeMethod.TCP_HANDSHAKE
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("probe_tls", lang),
+                                isSelected = state.probeMethod == ProbeMethod.TLS_HANDSHAKE,
+                                onClick = {
+                                    state.probeMethod = ProbeMethod.TLS_HANDSHAKE
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                            NebulaChoiceChip(
+                                label = DesktopStrings.get("probe_http", lang),
+                                isSelected = state.probeMethod == ProbeMethod.HTTP_GET,
+                                onClick = {
+                                    state.probeMethod = ProbeMethod.HTTP_GET
+                                    state.persistSettings(reloadTunnel = false)
+                                }
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = tokens.cardBorder)
+                        Spacer(Modifier.height(12.dp))
+
+                        Text(
+                            text = DesktopStrings.get("settings_sub_sync", lang),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(0 to DesktopStrings.get("sub_sync_off", lang), 6 to "6h", 12 to "12h", 24 to "24h")
+                                .forEach { (hours, label) ->
+                                    NebulaChoiceChip(
+                                        label = label,
+                                        isSelected = state.autoUpdateSubscriptionHours == hours,
+                                        onClick = {
+                                            state.autoUpdateSubscriptionHours = hours
+                                            state.persistSettings(reloadTunnel = false)
+                                        }
+                                    )
+                                }
+                        }
                     }
-                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-                        state.setWallpaper(chooser.selectedFile.absolutePath)
+
+                    // Anti-Censorship & Anti-DPI
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("settings_anticensorship", lang),
+                            icon = Icons.Default.Security
+                        )
+                        Spacer(Modifier.height(10.dp))
+
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_block_quic", lang),
+                            subtitle = DesktopStrings.get("settings_block_quic_sub", lang),
+                            checked = state.blockQuic,
+                            onCheckedChange = {
+                                state.blockQuic = it
+                                state.persistSettings(reloadTunnel = true)
+                            }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_fragment", lang),
+                            subtitle = DesktopStrings.get("settings_fragment_sub", lang),
+                            checked = state.fragmentEnabled,
+                            onCheckedChange = {
+                                state.fragmentEnabled = it
+                                state.persistSettings(reloadTunnel = true)
+                            }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_fakedns", lang),
+                            subtitle = DesktopStrings.get("settings_fakedns_sub", lang),
+                            checked = state.fakeDnsEnabled,
+                            onCheckedChange = {
+                                state.fakeDnsEnabled = it
+                                state.persistSettings(reloadTunnel = true)
+                            }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_disable_ipv6", lang),
+                            subtitle = DesktopStrings.get("settings_disable_ipv6_sub", lang),
+                            checked = state.disableIpv6,
+                            onCheckedChange = {
+                                state.disableIpv6 = it
+                                state.persistSettings(reloadTunnel = true)
+                            }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_killswitch", lang),
+                            subtitle = DesktopStrings.get("settings_killswitch_sub", lang),
+                            checked = state.killSwitchEnabled,
+                            onCheckedChange = {
+                                state.killSwitchEnabled = it
+                                state.persistSettings(reloadTunnel = true)
+                            }
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = tokens.cardBorder)
+                        Spacer(Modifier.height(12.dp))
+
+                        Text(
+                            text = DesktopStrings.get("settings_sni_spoof", lang),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = DesktopStrings.get("settings_sni_spoof_sub", lang),
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("rutube.ru", "lk.x5.ru", "gosuslugi.ru", "vk.com", "yandex.ru").forEach { host ->
+                                NebulaChoiceChip(
+                                    label = host,
+                                    isSelected = state.sniSpoofPreset == host,
+                                    onClick = {
+                                        state.sniSpoofPreset = host
+                                        state.persistSettings(reloadTunnel = true)
+                                    }
+                                )
+                            }
+                        }
                     }
-                }) {
-                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(DesktopStrings.get("settings_pick_wallpaper", lang), fontSize = 12.sp)
+
+                    // Network, DNS & Ports (Explicit Apply Button — no restart per keystroke!)
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("settings_network", lang),
+                            icon = Icons.Default.Tune
+                        )
+                        Spacer(Modifier.height(14.dp))
+
+                        NebulaTextField(
+                            value = dnsInput,
+                            onValueChange = { dnsInput = it },
+                            label = DesktopStrings.get("settings_remote_dns", lang),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            NebulaTextField(
+                                value = mtuInput,
+                                onValueChange = { mtuInput = it.filter { ch -> ch.isDigit() } },
+                                label = DesktopStrings.get("settings_mtu", lang),
+                                modifier = Modifier.weight(1f)
+                            )
+                            NebulaTextField(
+                                value = mixedPortInput,
+                                onValueChange = { mixedPortInput = it.filter { ch -> ch.isDigit() } },
+                                label = DesktopStrings.get("settings_mixed_port", lang),
+                                modifier = Modifier.weight(1f)
+                            )
+                            NebulaTextField(
+                                value = clashPortInput,
+                                onValueChange = { clashPortInput = it.filter { ch -> ch.isDigit() } },
+                                label = DesktopStrings.get("settings_clash_port", lang),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = tokens.cardBorder)
+                        Spacer(Modifier.height(10.dp))
+
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_lan_sharing", lang),
+                            subtitle = "${DesktopStrings.get("settings_lan_sharing_sub", lang)} ($localLanIp:${state.lanSharingPort})",
+                            checked = state.lanSharingEnabled,
+                            onCheckedChange = {
+                                state.lanSharingEnabled = it
+                                state.persistSettings(reloadTunnel = true)
+                            }
+                        )
+
+                        if (state.lanSharingEnabled) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                NebulaTextField(
+                                    value = lanPortInput,
+                                    onValueChange = { lanPortInput = it.filter { ch -> ch.isDigit() } },
+                                    label = DesktopStrings.get("settings_lan_port", lang),
+                                    modifier = Modifier.weight(0.38f)
+                                )
+                                NebulaTextField(
+                                    value = lanPasswordInput,
+                                    onValueChange = { lanPasswordInput = it },
+                                    label = DesktopStrings.get("settings_lan_password", lang),
+                                    modifier = Modifier.weight(0.62f)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Button(
+                                onClick = {
+                                    state.remoteDnsUrl = dnsInput.trim().ifBlank { "https://1.1.1.1/dns-query" }
+                                    state.tunMtu = (mtuInput.toIntOrNull() ?: 1400).coerceIn(1280, 9000)
+                                    state.mixedInboundPort = (mixedPortInput.toIntOrNull() ?: 2080).coerceIn(1024, 65535)
+                                    state.clashApiPort = (clashPortInput.toIntOrNull() ?: 9090).coerceIn(1024, 65535)
+                                    state.lanSharingPort = (lanPortInput.toIntOrNull() ?: 2081).coerceIn(1024, 65535)
+                                    state.lanSharingPassword = lanPasswordInput.trim()
+                                    state.persistSettings(reloadTunnel = true)
+                                    statusBanner = DesktopStrings.get("settings_saved_banner", lang)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(DesktopStrings.get("settings_apply_network", lang), fontSize = 12.5.sp)
+                            }
+                        }
+                    }
                 }
 
-                if (state.backgroundImagePath != null) {
-                    OutlinedButton(
-                        onClick = { state.setWallpaper(null) },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(DesktopStrings.get("settings_clear_wallpaper", lang), fontSize = 12.sp)
+                // =========================================================
+                // TAB 2: SYSTEM, LANGUAGE & WINDOW
+                // =========================================================
+                2 -> {
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("settings_language", lang),
+                            icon = Icons.Default.Language
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (l in AppLanguage.entries) {
+                                NebulaChoiceChip(
+                                    label = l.displayName,
+                                    isSelected = state.currentLanguage == l,
+                                    onClick = {
+                                        state.currentLanguage = l
+                                        state.persistSettings(reloadTunnel = false)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("settings_windows", lang),
+                            icon = Icons.Default.Computer
+                        )
+                        Spacer(Modifier.height(10.dp))
+
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_autostart", lang),
+                            subtitle = DesktopStrings.get("settings_autostart_sub", lang),
+                            checked = state.autostartEnabled,
+                            onCheckedChange = { state.updateAutostart(it, state.autostartMinimized) }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_autostart_minimized", lang),
+                            subtitle = DesktopStrings.get("settings_autostart_min_sub", lang),
+                            checked = state.autostartMinimized,
+                            enabled = state.autostartEnabled,
+                            onCheckedChange = { state.updateAutostart(state.autostartEnabled, it) }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_close_to_tray", lang),
+                            subtitle = DesktopStrings.get("settings_close_to_tray_sub", lang),
+                            checked = state.closeToTray,
+                            onCheckedChange = {
+                                state.closeToTray = it
+                                state.persistSettings(reloadTunnel = false)
+                            }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("always_on_top", lang),
+                            subtitle = DesktopStrings.get("always_on_top_sub", lang),
+                            checked = state.isAlwaysOnTop,
+                            onCheckedChange = {
+                                state.isAlwaysOnTop = it
+                                state.persistSettings(reloadTunnel = false)
+                            }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_hotkeys", lang),
+                            subtitle = DesktopStrings.get("settings_hotkeys_sub", lang),
+                            checked = state.globalHotkeysEnabled,
+                            onCheckedChange = {
+                                state.globalHotkeysEnabled = it
+                                state.persistSettings(reloadTunnel = false)
+                            }
+                        )
+                        HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                        NebulaToggleRow(
+                            title = DesktopStrings.get("settings_autoconnect", lang),
+                            subtitle = DesktopStrings.get("settings_autoconnect_sub", lang),
+                            checked = state.autoConnectOnLaunch,
+                            onCheckedChange = {
+                                state.autoConnectOnLaunch = it
+                                state.persistSettings(reloadTunnel = false)
+                            }
+                        )
                     }
                 }
-            }
 
-            if (state.backgroundImagePath != null) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "${DesktopStrings.get("settings_wallpaper_dim", lang)}: ${(state.backgroundDimAlpha * 100).toInt()}%",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Slider(
-                    value = state.backgroundDimAlpha,
-                    onValueChange = { state.setWallpaperDim(it) },
-                    valueRange = 0.05f..0.90f,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
+                // =========================================================
+                // TAB 3: ENCRYPTED BACKUP & ABOUT
+                // =========================================================
+                3 -> {
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("backup_title", lang),
+                            subtitle = DesktopStrings.get("backup_sub", lang),
+                            icon = Icons.Default.Backup
+                        )
+                        Spacer(Modifier.height(14.dp))
 
-        // 2. Anti-Censorship & Incy Anti-DPI Features (TSPU Bypass)
-        SettingsSection(title = DesktopStrings.get("settings_anticensorship", lang)) {
-            // Block QUIC (UDP 443)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(DesktopStrings.get("settings_block_quic", lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text(DesktopStrings.get("settings_block_quic_sub", lang), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = state.blockQuic,
-                    onCheckedChange = {
-                        state.blockQuic = it
-                        state.persistSettings()
+                        NebulaTextField(
+                            value = backupPassword,
+                            onValueChange = { backupPassword = it },
+                            label = DesktopStrings.get("backup_password", lang),
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = {
+                                    val chooser = JFileChooser().apply {
+                                        dialogTitle = DesktopStrings.get("backup_export", lang)
+                                        selectedFile = File("nebula-2.0.0.nebulabackup")
+                                    }
+                                    if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        state.exportBackup(chooser.selectedFile, backupPassword) { ok, msg ->
+                                            statusBanner = if (ok) "Backup saved: $msg" else msg
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(DesktopStrings.get("backup_export", lang), fontSize = 12.5.sp)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    val chooser = JFileChooser().apply {
+                                        dialogTitle = DesktopStrings.get("backup_import", lang)
+                                        fileFilter = FileNameExtensionFilter("Nebula Backup (*.nebulabackup, *.json)", "nebulabackup", "json")
+                                    }
+                                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        state.importBackup(chooser.selectedFile, backupPassword) { ok, msg ->
+                                            statusBanner = if (ok) "Restored: $msg" else msg
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(DesktopStrings.get("backup_import", lang), fontSize = 12.5.sp)
+                            }
+                        }
                     }
-                )
-            }
 
-            Spacer(Modifier.height(12.dp))
-
-            // TLS ClientHello Fragmentation (Incy Anti-DPI)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(DesktopStrings.get("settings_fragment", lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text(DesktopStrings.get("settings_fragment_sub", lang), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = state.fragmentEnabled,
-                    onCheckedChange = {
-                        state.fragmentEnabled = it
-                        state.persistSettings()
-                    }
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Anti-DPI SNI Spoofing Presets
-            Column {
-                Text(DesktopStrings.get("settings_sni_spoof", lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(DesktopStrings.get("settings_sni_spoof_sub", lang), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("rutube.ru", "lk.x5.ru", "gosuslugi.ru", "vk.com", "yandex.ru").forEach { host ->
-                        ThemeChip(host, state.sniSpoofPreset == host) {
-                            state.sniSpoofPreset = host
-                            state.persistSettings()
+                    NebulaCard(modifier = Modifier.fillMaxWidth()) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("about_title", lang),
+                            icon = Icons.Default.Info
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "Nebula VPN Desktop v2.0.0",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Core: SagerNet sing-box v1.14.4 • Encryption: Windows DPAPI + AES-256-GCM",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = state.workingDir.absolutePath,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    if (Desktop.isDesktopSupported()) {
+                                        Desktop.getDesktop().open(state.workingDir)
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(DesktopStrings.get("about_open_folder", lang), fontSize = 12.5.sp)
                         }
                     }
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
-
-            // FakeDNS Acceleration
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(DesktopStrings.get("settings_fakedns", lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text(DesktopStrings.get("settings_fakedns_sub", lang), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = state.fakeDnsEnabled,
-                    onCheckedChange = {
-                        state.fakeDnsEnabled = it
-                        state.persistSettings()
-                    }
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Disable IPv6
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(DesktopStrings.get("settings_disable_ipv6", lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text(DesktopStrings.get("settings_disable_ipv6_sub", lang), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = state.disableIpv6,
-                    onCheckedChange = {
-                        state.disableIpv6 = it
-                        state.persistSettings()
-                    }
-                )
-            }
-        }
-
-        // 3. Language Switcher
-        SettingsSection(title = DesktopStrings.get("settings_language", lang)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (l in AppLanguage.entries) {
-                    ThemeChip(l.displayName, state.currentLanguage == l) {
-                        state.currentLanguage = l
-                        state.persistSettings()
-                    }
-                }
-            }
-        }
-
-        // 4. Connection Mode (System Proxy vs TUN)
-        SettingsSection(title = DesktopStrings.get("settings_connection_mode", lang)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ThemeChip(DesktopStrings.get("mode_system_proxy", lang), state.connectionMode == "SYSTEM_PROXY") {
-                    state.connectionMode = "SYSTEM_PROXY"
-                    state.persistSettings()
-                }
-                ThemeChip(DesktopStrings.get("mode_tun", lang), state.connectionMode == "TUN") {
-                    state.connectionMode = "TUN"
-                    state.persistSettings()
-                }
-            }
-        }
-
-        // 5. Windows Integration (Autostart & Tray)
-        SettingsSection(title = "Windows Integration") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(DesktopStrings.get("settings_autostart", lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text("Start Nebula automatically on user login", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = state.autostartEnabled,
-                    onCheckedChange = { state.updateAutostart(it, state.autostartMinimized) }
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(DesktopStrings.get("settings_close_to_tray", lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text("Closing the window minimizes to notification tray", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = state.closeToTray,
-                    onCheckedChange = {
-                        state.closeToTray = it
-                        state.persistSettings()
-                    }
-                )
-            }
-        }
-
-        // 6. Network & DNS
-        SettingsSection(title = "Network & Security") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(DesktopStrings.get("settings_killswitch", lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text("Block all traffic if VPN disconnects (strict_route in TUN)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = state.killSwitchEnabled,
-                    onCheckedChange = {
-                        state.killSwitchEnabled = it
-                        state.persistSettings()
-                    }
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = state.remoteDnsUrl,
-                onValueChange = {
-                    state.remoteDnsUrl = it
-                    state.persistSettings()
-                },
-                label = { Text(DesktopStrings.get("settings_remote_dns", lang)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            OutlinedTextField(
-                value = state.tunMtu.toString(),
-                onValueChange = {
-                    state.tunMtu = it.toIntOrNull() ?: 1400
-                    state.persistSettings()
-                },
-                label = { Text(DesktopStrings.get("settings_mtu", lang)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
         }
     }
-}
 
-@Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(12.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun ThemeChip(label: String, isSelected: Boolean, onClick: () -> Unit) {
-    val bg = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val textColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = textColor)
+    if (showThemeGallery) {
+        ThemeGalleryDialog(
+            currentPresetId = state.currentThemePreset.id,
+            onDismiss = { showThemeGallery = false },
+            onApplyTheme = { pack ->
+                state.applyThemePack(pack)
+                statusBanner = "${pack.name} ✓"
+            }
+        )
     }
 }

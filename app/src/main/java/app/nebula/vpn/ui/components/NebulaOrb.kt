@@ -1,5 +1,6 @@
 package app.nebula.vpn.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,6 +9,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.nebula.vpn.ui.theme.LocalAmbientAnimationsActive
+import app.nebula.vpn.ui.theme.LocalThemeConfig
+import app.nebula.vpn.ui.theme.nebulaTween
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +68,10 @@ fun NebulaOrb(
     size: Dp = 180.dp
 ) {
     val haptic = LocalHapticFeedback.current
-    val reduceMotion = LocalReduceMotion.current
+    val themeConfig = LocalThemeConfig.current
+    val motion = NebulaTheme.motion
+    val reduceMotion = LocalReduceMotion.current || motion.isOff
+    val ambientActive = LocalAmbientAnimationsActive.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -87,18 +99,39 @@ fun NebulaOrb(
         else -> Color.Transparent
     }
 
+    // Celebratory ring pulse on !connected -> connected transition
+    var wasConnected by remember { mutableStateOf(isConnected) }
+    val connectBurst = remember { Animatable(0f) }
+    LaunchedEffect(isConnected, reduceMotion, ambientActive) {
+        if (isConnected && !wasConnected && !reduceMotion && ambientActive) {
+            connectBurst.snapTo(0f)
+            connectBurst.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+            )
+            connectBurst.snapTo(0f)
+        } else {
+            connectBurst.snapTo(0f)
+        }
+        wasConnected = isConnected
+    }
+
     // Interactive scale animation
+    val burstScalePop = if (connectBurst.value > 0f) {
+        1f + 0.055f * sin(PI * connectBurst.value).toFloat()
+    } else 1f
     val scaleFactor by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1.0f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        targetValue = (if (isPressed) 0.94f else 1.0f) * burstScalePop,
+        animationSpec = nebulaTween(motion.durationPress, reduceMotion),
         label = "OrbPressScale"
     )
 
-    // Continuous animations (disabled if reduceMotion is active)
-    val infiniteTransition = rememberInfiniteTransition(label = "OrbInfinite")
-    
-    val pulseScale by if (!reduceMotion && (isConnected || isConnecting)) {
-        infiniteTransition.animateFloat(
+    // Continuous animations (paused offscreen/screen-off/reduced motion)
+    val pulseScale: Float
+    val rotationAngle: Float
+    if (ambientActive && !reduceMotion && (isConnected || isConnecting)) {
+        val infiniteTransition = rememberInfiniteTransition(label = "OrbInfinite")
+        val animPulse by infiniteTransition.animateFloat(
             initialValue = 1.0f,
             targetValue = if (isConnected) 1.06f else 1.12f,
             animationSpec = infiniteRepeatable(
@@ -107,12 +140,7 @@ fun NebulaOrb(
             ),
             label = "OrbPulse"
         )
-    } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
-    }
-
-    val rotationAngle by if (!reduceMotion && isConnecting) {
-        infiniteTransition.animateFloat(
+        val animRotate by infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -120,8 +148,11 @@ fun NebulaOrb(
             ),
             label = "OrbRotate"
         )
+        pulseScale = animPulse
+        rotationAngle = if (isConnecting) animRotate else animRotate * 0.2f
     } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        pulseScale = 1.0f
+        rotationAngle = 0f
     }
 
     val accessibilityDesc = when (state) {
@@ -151,7 +182,9 @@ fun NebulaOrb(
                 interactionSource = interactionSource,
                 indication = null
             ) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (themeConfig.hapticFeedbackEnabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
                 onClick()
             },
         contentAlignment = Alignment.Center
@@ -160,6 +193,16 @@ fun NebulaOrb(
         Canvas(modifier = Modifier.size(size)) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val radius = (this.size.minDimension / 2f) * 0.95f
+
+            if (connectBurst.value > 0f) {
+                val burstAlpha = (1f - connectBurst.value).coerceIn(0f, 1f) * 0.65f
+                drawCircle(
+                    color = statusColor.copy(alpha = burstAlpha),
+                    radius = radius * (0.62f + 0.42f * connectBurst.value),
+                    center = center,
+                    style = Stroke(width = (3.5f * (1f - connectBurst.value) + 1f).dp.toPx())
+                )
+            }
 
             if (glowColor != Color.Transparent) {
                 drawCircle(

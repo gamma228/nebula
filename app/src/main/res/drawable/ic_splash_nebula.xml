@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Splash icon centered cleanly inside Android 12 circular mask safe zone -->
+    <group
+        android:name="nebula_logo_group"
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+
+        <!-- Aurora outer orbital shield outline -->
+        <path
+            android:name="shield_ring"
+            android:pathData="M54,23 L78,34 L78,56 C78,70 54,85 54,85 C54,85 30,70 30,56 L30,34 Z"
+            android:strokeWidth="2.8"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:startX="30"
+                    android:startY="23"
+                    android:endX="78"
+                    android:endY="85"
+                    android:type="linear">
+                    <item android:color="#38BDF8" android:offset="0.0" />
+                    <item android:color="#2DD4BF" android:offset="0.5" />
+                    <item android:color="#A78BFA" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Inner frosted dark core -->
+        <path
+            android:pathData="M54,27.5 L73.5,36.5 L73.5,55 C73.5,67 54,80 54,80 C54,80 34.5,67 34.5,55 L34.5,36.5 Z"
+            android:fillColor="#0F172A" />
+
+        <!-- Signature Nebula N with aurora gradient bridge -->
+        <path
+            android:pathData="M43.5,41 L49,41 L49,67 L43.5,67 Z"
+            android:fillColor="#38BDF8" />
+        <path
+            android:pathData="M59,41 L64.5,41 L64.5,67 L59,67 Z"
+            android:fillColor="#A78BFA" />
+        <path
+            android:pathData="M49,41 L64.5,61 L59,67 L43.5,47 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="43.5"
+                    android:startY="41"
+                    android:endX="64.5"
+                    android:endY="67"
+                    android:type="linear">
+                    <item android:color="#38BDF8" android:offset="0.0" />
+                    <item android:color="#2DD4BF" android:offset="0.5" />
+                    <item android:color="#A78BFA" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Center pulse diamond -->
+        <path
+            android:name="pulse_diamond"
+            android:pathData="M54,50 L56.8,54 L54,58 L51.2,54 Z"
+            android:fillColor="#F8FAFC" />
+    </group>
+</vector>

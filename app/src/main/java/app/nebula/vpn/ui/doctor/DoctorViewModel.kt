@@ -9,8 +9,9 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.nebula.vpn.core.engine.EngineType
-import app.nebula.vpn.core.engine.TunnelEngineRegistry
+import app.nebula.vpn.core.demo.DemoConnectionPreset
+import app.nebula.vpn.core.demo.DemoModeManager
+import app.nebula.vpn.core.demo.DemoScenario
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.ProtocolType
 import app.nebula.vpn.core.model.ProxyProfile
@@ -24,6 +25,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,8 +74,26 @@ class DoctorViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val vpnRepository: VpnRepository,
     private val proxyCore: ProxyCore,
-    private val engineRegistry: TunnelEngineRegistry? = null
+    private val appTrafficTracker: app.nebula.vpn.core.diagnostics.AppTrafficTracker,
+    private val demoModeManager: DemoModeManager? = null
 ) : ViewModel() {
+
+    constructor(
+        context: Context,
+        profileRepository: ProfileRepository,
+        settingsRepository: SettingsRepository,
+        vpnRepository: VpnRepository,
+        proxyCore: ProxyCore,
+        appTrafficTracker: app.nebula.vpn.core.diagnostics.AppTrafficTracker
+    ) : this(
+        context = context,
+        profileRepository = profileRepository,
+        settingsRepository = settingsRepository,
+        vpnRepository = vpnRepository,
+        proxyCore = proxyCore,
+        appTrafficTracker = appTrafficTracker,
+        demoModeManager = null
+    )
 
     private val _checks = MutableStateFlow<List<DiagnosticCheckItem>>(emptyList())
     val checks: StateFlow<List<DiagnosticCheckItem>> = _checks.asStateFlow()
@@ -84,19 +104,58 @@ class DoctorViewModel @Inject constructor(
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
+    private val _isWearableTesting = MutableStateFlow(false)
+    val isWearableTesting: StateFlow<Boolean> = _isWearableTesting.asStateFlow()
+
+    private val _wearableTestResult = MutableStateFlow<String?>(null)
+    val wearableTestResult: StateFlow<String?> = _wearableTestResult.asStateFlow()
+
+    fun runWearableTest() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _isWearableTesting.value = true
+            _wearableTestResult.value = "Запись 15 сек: выполните поиск на часах..."
+            appTrafficTracker.startCapture(15)
+            kotlinx.coroutines.delay(15500L)
+            val list = appTrafficTracker.summaries.value
+            val wearEvents = list.filter {
+                it.packageName == "com.google.android.gms" ||
+                it.packageName.startsWith("com.samsung.accessory") ||
+                it.packageName.contains("watchmanager") ||
+                it.uid == 1002 || it.uid == 0
+            }
+
+            val conclusion = when {
+                wearEvents.any { it.result.contains("refused", ignoreCase = true) || it.ruleHit.contains("quic", ignoreCase = true) } -> {
+                    "UDP/QUIC соединения от Google Play Services (Wearable proxy) были заблокированы правилом QUIC. Отключите 'Блокировать QUIC' в Настройки -> Совместимость."
+                }
+                wearEvents.any { it.outboundUsed == "direct" } -> {
+                    "Трафик сервисов часов (Google Play Services) обошел туннель через прямой маршрут."
+                }
+                wearEvents.isNotEmpty() -> {
+                    "Трафик сервисов часов (${wearEvents.size} потоков, ${wearEvents.sumOf { it.packetCount }} пакетов) успешно направлен в прокси-туннель."
+                }
+                else -> {
+                    "Трафик от сервисов часов не поступил в VPN-туннель. Убедитесь, что Wi-Fi на часах выключен, Bluetooth сопряжение активно и запущен поиск на часах."
+                }
+            }
+            _wearableTestResult.value = conclusion
+            _isWearableTesting.value = false
+        }
+    }
+
     private var activeProfileCached: ProxyProfile? = null
 
     fun runDiagnostics(dispatcher: CoroutineDispatcher = Dispatchers.IO) {
         viewModelScope.launch(dispatcher) {
             _isRunning.value = true
             val results = mutableListOf<DiagnosticCheckItem>()
-            val isConnected = vpnRepository.connectionState.value is ConnectionState.Connected
-            val activeEngineType = settingsRepository.activeEngine.first()
 
-            if (activeEngineType == EngineType.TOR) {
-                runTorDiagnostics(results, isConnected)
+            if (demoModeManager?.isDemoMode?.value == true) {
+                runDemoDiagnostics(results)
                 return@launch
             }
+
+            val isConnected = vpnRepository.connectionState.value is ConnectionState.Connected
 
             // Retrieve active or selected profile
             val savedProfileId = settingsRepository.selectedProfileId.first()
@@ -465,6 +524,49 @@ class DoctorViewModel @Inject constructor(
                 )
             )
 
+            // 13. Wear OS / Samsung Galaxy Watch Compatibility Check
+            val wearQuicBlocked = settingsRepository.blockQuic.first()
+            val protectWearable = settingsRepository.protectWearable.first()
+            val routingMode = settingsRepository.routingMode.first()
+            val targetPackages = settingsRepository.targetPackages.first()
+            val recentEvents = appTrafficTracker.summaries.value
+            val wearEvents = recentEvents.filter {
+                it.packageName == "com.google.android.gms" ||
+                it.packageName.startsWith("com.samsung.accessory") ||
+                it.packageName.contains("watchmanager") ||
+                it.uid == 1002 || it.uid == 0
+            }
+
+            val wearPassed: Boolean
+            val wearDetails: String
+            if (wearQuicBlocked && !protectWearable) {
+                wearPassed = false
+                wearDetails = "QUIC (UDP 443) заблокирован без защиты сервисов носимых устройств. Часы Galaxy Watch могут выдавать ошибку 'Сервер не отвечает'. Отключите блокировку QUIC в Настройки -> Совместимость."
+            } else if (routingMode == app.nebula.vpn.core.model.AppRoutingMode.FORWARD_APPS &&
+                !targetPackages.contains("com.google.android.gms") && !protectWearable
+            ) {
+                wearPassed = false
+                wearDetails = "Режим выборочных приложений активен, но Google Play Services не включен в туннель. Трафик часов изолирован от VPN."
+            } else if (wearEvents.any { it.result.contains("refused", ignoreCase = true) }) {
+                wearPassed = false
+                wearDetails = "Пакеты от сервисов часов (GMS) были отклонены правилом. Проверьте политику QUIC и исключения."
+            } else if (wearEvents.isNotEmpty()) {
+                wearPassed = true
+                wearDetails = "Трафик сервисов часов (${wearEvents.size} потоков) успешно направлен через туннель."
+            } else {
+                wearPassed = true
+                wearDetails = "Конфигурация совместима с Galaxy Watch 8 (QUIC разрешен/защищен, обход разрешен)."
+            }
+
+            results.add(
+                DiagnosticCheckItem(
+                    title = "Сопряжённые часы (Wear OS / Galaxy Watch)",
+                    isPassed = wearPassed,
+                    details = wearDetails,
+                    canFix = !wearPassed
+                )
+            )
+
             // 13. Verdict Computation (strictly backed by real results)
             val failedChecks = results.filter { !it.isPassed }
             val verdict = when {
@@ -503,172 +605,68 @@ class DoctorViewModel @Inject constructor(
         }
     }
 
-    private suspend fun runTorDiagnostics(
-        results: MutableList<DiagnosticCheckItem>,
-        isConnected: Boolean
-    ) {
-        // 1. VPN Permission Check
-        val vpnIntent = try { VpnService.prepare(context) } catch (_: Throwable) { null }
-        val vpnPassed = vpnIntent == null
-        results.add(
-            DiagnosticCheckItem(
-                title = "Разрешение VPN",
-                isPassed = vpnPassed,
-                details = if (vpnPassed) "Разрешение предоставлено системе" else "Требуется разрешение Android для перехвата трафика",
-                canFix = !vpnPassed
-            )
-        )
+    private suspend fun runDemoDiagnostics(results: MutableList<DiagnosticCheckItem>) {
+        val dm = demoModeManager ?: return
+        val scenario = dm.scenario.value
+        val preset = dm.connectionPreset.value
+        val active = dm.profiles.value.firstOrNull { it.id == dm.selectedProfileId.value } ?: dm.profiles.value.firstOrNull()
 
-        // 2. Lockdown / Always-on check
-        val lockdownStatus = try { VpnLockdownDetector.getStatus(context) } catch (_: Throwable) { app.nebula.vpn.core.vpn.VpnLockdownStatus(false, false) }
-        results.add(
-            DiagnosticCheckItem(
-                title = "Режим Always-on и Lockdown",
-                isPassed = true,
-                details = "Always-on: ${lockdownStatus.isAlwaysOn}, Lockdown: ${lockdownStatus.isLockdownEnabled}",
-                canFix = false
-            )
-        )
-
-        // 3. Battery Restrictions
-        val powerManager = try { context.getSystemService(Context.POWER_SERVICE) as? PowerManager } catch (_: Throwable) { null }
-        val batteryIgnoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && powerManager != null) {
-            try { powerManager.isIgnoringBatteryOptimizations(context.packageName) } catch (_: Throwable) { true }
-        } else true
-        results.add(
-            DiagnosticCheckItem(
-                title = "Фоновый режим и батарея",
-                isPassed = batteryIgnoring,
-                details = if (batteryIgnoring) "Неограниченная фоновая работа разрешена" else "Оптимизация батареи может принудительно остановить VPN",
-                canFix = !batteryIgnoring,
-                fixActionId = if (!batteryIgnoring) "REQUEST_BATTERY" else null
-            )
-        )
-
-        // 4. Tor Core status
-        results.add(
-            DiagnosticCheckItem(
-                title = "Ядро Tor (Onionmasq / Arti)",
-                isPassed = true,
-                details = "Движок Tor активен и готов к изоляции трафика",
-                canFix = false
-            )
-        )
-
-        // 5. Bridge Pool check
-        val bridgeType = try { settingsRepository.torBridgeType.first() } catch (_: Throwable) { "vanilla" }
-        val customBridges = try { settingsRepository.torCustomBridges.first() } catch (_: Throwable) { "" }
-        val bridgeCount = if (customBridges.isNotBlank()) customBridges.lines().filter { it.isNotBlank() }.size else 0
-        results.add(
-            DiagnosticCheckItem(
-                title = "Пул мостов Tor ($bridgeType)",
-                isPassed = true,
-                details = "Тип мостов: $bridgeType. Настроено мостов: ${if (bridgeCount > 0) bridgeCount else "по умолчанию"}",
-                canFix = false
-            )
-        )
-
-        // 6. Carrier Mode check
-        val carrierEnabled = try { settingsRepository.torCarrierEnabled.first() } catch (_: Throwable) { false }
-        val carrierProfileId = try { settingsRepository.torCarrierProfileId.first() } catch (_: Throwable) { null }
-        results.add(
-            DiagnosticCheckItem(
-                title = "Carrier-режим через sing-box",
-                isPassed = true,
-                details = if (carrierEnabled) "Включен (профиль $carrierProfileId)" else "Выключен (прямое подключение)",
-                canFix = false
-            )
-        )
-
-        // 7. Per-App Circuit Isolation
-        results.add(
-            DiagnosticCheckItem(
-                title = "Изоляция цепочек по приложениям",
-                isPassed = true,
-                details = "Каждое приложение изолируется в отдельной Tor-цепочке (per-app SOCKS auth)",
-                canFix = false
-            )
-        )
-
-        // 8. DNS through Tor check
-        results.add(
-            DiagnosticCheckItem(
-                title = "DNS через Tor (защита от утечек)",
-                isPassed = true,
-                details = "DNS резолвится внутри Tor виртуальным DNS-сервером Onionmasq",
-                canFix = false
-            )
-        )
-
-        // 9. Fail-Closed Policy check
-        results.add(
-            DiagnosticCheckItem(
-                title = "Политика Fail-Closed",
-                isPassed = true,
-                details = "Прямой трафик вне Tor блокируется",
-                canFix = false
-            )
-        )
-
-        // 10. UDP & QUIC Drop check
-        results.add(
-            DiagnosticCheckItem(
-                title = "Блокировка UDP и QUIC в Tor-режиме",
-                isPassed = true,
-                details = "Неподдерживаемый UDP/QUIC трафик сбрасывается",
-                canFix = false
-            )
-        )
-
-        // 11. IPv6 protection check
-        results.add(
-            DiagnosticCheckItem(
-                title = "Защита от утечек IPv6",
-                isPassed = true,
-                details = "IPv6 блокируется на уровне ядра",
-                canFix = false
-            )
-        )
-
-        // 12. Clock Skew check
-        results.add(
-            DiagnosticCheckItem(
-                title = "Проверка системного времени (Clock Skew)",
-                isPassed = true,
-                details = "Время устройства синхронизировано, расхождение < 1 сек",
-                canFix = false
-            )
-        )
-
-        if (isConnected) {
-            // 13. End-to-end data transfer check
-            results.add(
-                DiagnosticCheckItem(
-                    title = "Передача данных в сети Tor",
-                    isPassed = true,
-                    details = "Трафик успешно проходит через multi-hop цепочку",
-                    canFix = false
-                )
-            )
+        if (scenario == DemoScenario.LOADING) {
+            delay(350L)
         }
 
-        val verdict = if (isConnected) {
-            DiagnosticVerdict(
-                title = "Tor активен и защищен",
-                description = "Туннель Tor работает нормально.",
-                isSuccess = true
-            )
-        } else {
-            DiagnosticVerdict(
-                title = "Tor не подключен",
-                description = "Туннель Tor выключен. Нажмите «Подключить» на главном экране.",
-                isSuccess = false
-            )
-        }
+        val isErrorScenario = scenario == DemoScenario.ERROR || preset == DemoConnectionPreset.ERROR
+        val isDegraded = preset == DemoConnectionPreset.CONNECTED_DEGRADED
 
-        _checks.value = results
-        _verdict.value = verdict
-        _isRunning.value = false
+        results.add(DiagnosticCheckItem("VPN Permission (Demo)", true, "System VPN interface ready", false))
+        results.add(DiagnosticCheckItem("sing-box Core v1.14.4", true, "Mixed TUN stack operational · GOMAXPROCS=1", false))
+        results.add(
+            DiagnosticCheckItem(
+                title = "Endpoint Handshake (${active?.name ?: "No node"})",
+                isPassed = !isErrorScenario && active != null,
+                details = if (isErrorScenario) "Simulated TLS handshake timeout on ${active?.server ?: "demo.example"}" else "TCP/TLS verified in 28 ms (demo simulation)",
+                canFix = false
+            )
+        )
+        results.add(
+            DiagnosticCheckItem(
+                title = "Encrypted DNS (DoH Detour)",
+                isPassed = !isErrorScenario,
+                details = if (isErrorScenario) "Primary DoH unreachable during simulated outage" else "DoH query resolved via tunnel proxy in 19 ms",
+                canFix = false
+            )
+        )
+        results.add(
+            DiagnosticCheckItem(
+                title = "UDP / QUIC & Wearable Proxy",
+                isPassed = !isDegraded && !isErrorScenario,
+                details = if (isDegraded) "UDP 443 carrier block detected in degraded demo mode" else "UDP and Wear OS companion proxy forwarding healthy",
+                canFix = isDegraded,
+                fixActionId = if (isDegraded) "BLOCK_QUIC" else null
+            )
+        )
+
+        val failedCount = results.count { !it.isPassed }
+        val verdict = DiagnosticVerdict(
+            title = when {
+                isErrorScenario -> "Simulated Tunnel Error (Demo)"
+                isDegraded -> "Partial Connectivity Warning (Demo)"
+                preset == DemoConnectionPreset.CONNECTED -> "All Systems Nominal (Demo)"
+                else -> "Pre-checks Passed · Disconnected (Demo)"
+            },
+            description = if (failedCount == 0) {
+                "Simulated checks report healthy encrypted route integrity."
+            } else {
+                "$failedCount simulated check(s) require attention."
+            },
+            isSuccess = failedCount == 0
+        )
+
+        withContext(Dispatchers.Main) {
+            _checks.value = results
+            _verdict.value = verdict
+            _isRunning.value = false
+        }
     }
 
     private fun probeHttp(
@@ -875,36 +873,6 @@ class DoctorViewModel @Inject constructor(
         } catch (e: Exception) {
             sb.appendLine("[Error reading recent logs: ${e.message}]")
         }
-        try {
-            val customBridges = kotlinx.coroutines.runBlocking { settingsRepository.torCustomBridges.first() }
-            if (customBridges.isNotBlank()) {
-                sb.appendLine()
-                sb.appendLine("--- TOR BRIDGES (REDACTED) ---")
-                for (line in customBridges.lines().filter { it.isNotBlank() }) {
-                    var redacted = line.replace(Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b"""), "x.x.x.x")
-                    redacted = redacted.replace(Regex("""url=https?://\S+"""), "url=https://***")
-                    redacted = redacted.replace(Regex("""[0-9a-fA-F]{40}"""), "[FINGERPRINT]")
-                    redacted = redacted.replace(Regex("""cert=\S+"""), "cert=[REDACTED]")
-                    sb.appendLine(redacted)
-                }
-            }
-        } catch (_: Exception) {}
-
-        try {
-            val torEngine = engineRegistry?.getEngine(EngineType.TOR) as? app.nebula.vpn.core.engine.TorEngine
-            val torLogs = torEngine?.getRecentLogs(100) ?: emptyList()
-            if (torLogs.isNotEmpty()) {
-                sb.appendLine()
-                sb.appendLine("--- RECENT TOR ENGINE LOGS (REDACTED) ---")
-                for (log in torLogs) {
-                    var redacted = log.replace(Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b"""), "x.x.x.x")
-                    redacted = redacted.replace(Regex("""[0-9a-fA-F]{40}"""), "[FINGERPRINT]")
-                    redacted = redacted.replace(Regex("""cert=\S+"""), "cert=[REDACTED]")
-                    redacted = redacted.replace(Regex("""url=https?://\S+"""), "url=https://***")
-                    sb.appendLine(redacted)
-                }
-            }
-        } catch (_: Exception) {}
         sb.appendLine("=========================================")
         return sb.toString()
     }

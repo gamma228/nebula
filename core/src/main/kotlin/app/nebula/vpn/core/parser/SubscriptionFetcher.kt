@@ -56,11 +56,11 @@ object SubscriptionFetcher {
             var connection: HttpURLConnection? = null
             var responseCode: Int
             val userAgent = customUserAgent?.ifBlank { null } ?: DEFAULT_USER_AGENT
+            val initialUrl = HttpFetchGuard.validateInitialUrl(currentUrl)
+            val initialHost = initialUrl.host
 
             while (redirects < MAX_REDIRECTS) {
-                val targetUrl = URI(currentUrl).toURL()
-                val port = if (targetUrl.port > 0) targetUrl.port else targetUrl.defaultPort
-                app.nebula.vpn.core.tor.NetworkPolicy.checkAllowed(targetUrl.host, port)
+                val targetUrl = if (redirects == 0) initialUrl else HttpFetchGuard.validateRedirectUrl(initialHost, currentUrl)
 
                 val conn = targetUrl.openConnection() as HttpURLConnection
                 conn.instanceFollowRedirects = false
@@ -118,8 +118,11 @@ object SubscriptionFetcher {
                 rawInputStream
             }
 
-            val body = stream.bufferedReader(StandardCharsets.UTF_8).use(BufferedReader::readText)
-            connection.disconnect()
+            val body = try {
+                HttpFetchGuard.readBoundedUtf8(stream)
+            } finally {
+                connection.disconnect()
+            }
 
             if (body.isBlank()) {
                 return@withContext Result.Error(Exception("Subscription returned empty body"))

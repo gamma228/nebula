@@ -19,6 +19,7 @@ navigation-compose = "2.8.3"
 hilt-navigation-compose = "1.2.0"
 activity-compose = "1.9.3"
 core-ktx = "1.13.1"
+core-splashscreen = "1.0.1"
 appcompat = "1.7.0"
 snakeyaml = "2.8"
 turbine = "1.1.0"
@@ -28,6 +29,7 @@ mockk = "1.13.13"
 [libraries]
 # AndroidX Core & Lifecycle
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core-ktx" }
+androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "core-splashscreen" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }

@@ -34,6 +34,14 @@ class DefaultVpnServiceController @Inject constructor(
         Unit
     }
 
+    override suspend fun reloadVpnService(): Unit = withContext(Dispatchers.Main) {
+        val intent = Intent(context, ProxyVpnService::class.java).apply {
+            action = ProxyVpnService.ACTION_RELOAD
+        }
+        context.startService(intent)
+        Unit
+    }
+
     override suspend fun stopVpnService(timeoutMs: Long): Unit = withContext(Dispatchers.Main) {
         val intent = Intent(context, ProxyVpnService::class.java).apply {
             action = ProxyVpnService.ACTION_STOP

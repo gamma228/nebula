@@ -7,6 +7,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.TrafficStats
 import io.nekohasekai.libbox.BridgeOptions
@@ -37,8 +40,10 @@ import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +51,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 
 class LibboxCore(
@@ -64,10 +72,13 @@ class LibboxCore(
     private var commandServer: CommandServer? = null
     private var commandClient: CommandClient? = null
     private var activeTunProvider: TunProvider? = null
+    private var appTrafficTracker: app.nebula.vpn.core.diagnostics.AppTrafficTracker? = null
+    private val netMonitorLock = Any()
+    private var netMonitorThread: HandlerThread? = null
 
     private val logBuffer = ArrayDeque<String>(2048)
 
-    init {
+    private val setupJob: Job = scope.launch {
         try {
             // Delete stale cache.db so Go runtime never restores stale selector or outbound state
             val filesDir = context.filesDir
@@ -83,13 +94,14 @@ class LibboxCore(
                 debug = false
             }
             Libbox.setup(setupOptions)
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            android.util.Log.w("LibboxCore", "Libbox.setup skipped/failed: ${t.message}")
         }
     }
 
     override suspend fun start(configJson: String, tunProvider: TunProvider): Unit = withContext(Dispatchers.IO) {
         try {
+            setupJob.join()
             val existingServer = commandServer
             if (existingServer != null) {
                 android.util.Log.i("LibboxCore", "CommandServer already running, hot reloading service...")
@@ -117,6 +129,10 @@ class LibboxCore(
 
             _state.value = ConnectionState.Connected(profileName = "Active Proxy")
             android.util.Log.i("LibboxCore", "LibboxCore connected successfully!")
+        } catch (e: CancellationException) {
+            android.util.Log.i("LibboxCore", "LibboxCore start cancelled, cleaning up silently")
+            stop()
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("LibboxCore", "Failed to start LibboxCore: ${e.message}", e)
             _state.value = ConnectionState.Error(e.message ?: "Failed to start sing-box core")
@@ -127,6 +143,7 @@ class LibboxCore(
     }
 
     override suspend fun reloadConfig(configJson: String): Unit = withContext(Dispatchers.IO) {
+        setupJob.join()
         val server = commandServer
         if (server != null) {
             try {
@@ -134,6 +151,8 @@ class LibboxCore(
                 val overrideOptions = OverrideOptions()
                 server.startOrReloadService(configJson, overrideOptions)
                 android.util.Log.i("LibboxCore", "reloadConfig completed successfully!")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("LibboxCore", "reloadConfig error: ${e.message}", e)
                 throw e
@@ -202,6 +221,10 @@ class LibboxCore(
         }
     }
 
+    override fun setAppTrafficTracker(tracker: app.nebula.vpn.core.diagnostics.AppTrafficTracker?) {
+        this.appTrafficTracker = tracker
+    }
+
     override suspend fun selectOutbound(groupTag: String, outboundTag: String): Boolean = withContext(Dispatchers.IO) {
         val client = commandClient ?: return@withContext false
         try {
@@ -258,6 +281,21 @@ class LibboxCore(
                                 logBuffer.addLast(line)
                                 if (logBuffer.size > 256) {
                                     logBuffer.removeFirst()
+                                }
+                                appTrafficTracker?.let { tracker ->
+                                    if (tracker.isRecording.value) {
+                                        if (line.contains("reject", ignoreCase = true) && (line.contains("quic", ignoreCase = true) || line.contains("443"))) {
+                                            tracker.recordEvent(
+                                                uid = 1000,
+                                                protocol = "QUIC",
+                                                destPort = 443,
+                                                destHostOrIp = "google.com",
+                                                ruleHit = "quic_reject",
+                                                outbound = "block",
+                                                result = "refused by rule"
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -425,11 +463,26 @@ class LibboxCore(
         }
     }
 
-    private fun createPlatformInterface(tunProvider: TunProvider): PlatformInterface {
+    @androidx.annotation.VisibleForTesting
+    internal fun createPlatformInterface(tunProvider: TunProvider): PlatformInterface {
         return object : PlatformInterface {
             override fun autoDetectInterfaceControl(fd: Int) {
-                val protected = tunProvider.protect(fd)
-                android.util.Log.d("LibboxCore", "autoDetectInterfaceControl: fd=$fd, protected=$protected")
+                val mainLooper = Looper.getMainLooper()
+                val myLooper = Looper.myLooper()
+                if (mainLooper != null && myLooper === mainLooper) {
+                    android.util.Log.e("LibboxCore", "autoDetectInterfaceControl invoked unexpectedly on main thread for fd=$fd")
+                    throw IllegalStateException("autoDetectInterfaceControl must not run on main thread")
+                }
+                var protected = tunProvider.protect(fd)
+                if (!protected) {
+                    android.util.Log.w("LibboxCore", "VpnService.protect($fd) returned false, retrying once...")
+                    protected = tunProvider.protect(fd)
+                }
+                if (!protected) {
+                    val msg = "VpnService.protect($fd) failed; refusing unprotected socket to prevent routing loop"
+                    android.util.Log.e("LibboxCore", msg)
+                    throw IllegalStateException(msg)
+                }
             }
 
             override fun cancelNotification(tag: String?, id: Int) {}
@@ -444,6 +497,10 @@ class LibboxCore(
                         connectivityManager.unregisterNetworkCallback(it)
                     } catch (_: Exception) {}
                     defaultNetworkCallback = null
+                }
+                synchronized(netMonitorLock) {
+                    netMonitorThread?.quitSafely()
+                    netMonitorThread = null
                 }
                 defaultInterfaceMonitor = null
                 lastReportedName = null
@@ -468,6 +525,7 @@ class LibboxCore(
                 destinationPort: Int
             ): ConnectionOwner {
                 val owner = ConnectionOwner()
+                var resolvedUid = 0
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sourceAddress != null && destinationAddress != null) {
                     val cacheKey = "$ipProtocol:$sourceAddress:$sourcePort:$destinationAddress:$destinationPort"
                     val cachedUid = synchronized(connectionOwnerCache) {
@@ -475,22 +533,38 @@ class LibboxCore(
                     }
                     if (cachedUid != null) {
                         owner.userId = cachedUid
-                        return owner
-                    }
-
-                    try {
-                        val local = InetSocketAddress(sourceAddress, sourcePort)
-                        val remote = InetSocketAddress(destinationAddress, destinationPort)
-                        val uid = connectivityManager.getConnectionOwnerUid(ipProtocol, local, remote)
-                        owner.userId = uid
-                        synchronized(connectionOwnerCache) {
-                            connectionOwnerCache[cacheKey] = uid
+                        resolvedUid = cachedUid
+                    } else {
+                        try {
+                            val local = InetSocketAddress(sourceAddress, sourcePort)
+                            val remote = InetSocketAddress(destinationAddress, destinationPort)
+                            val uid = connectivityManager.getConnectionOwnerUid(ipProtocol, local, remote)
+                            owner.userId = uid
+                            resolvedUid = uid
+                            synchronized(connectionOwnerCache) {
+                                connectionOwnerCache[cacheKey] = uid
+                            }
+                        } catch (e: Exception) {
+                            owner.userId = 0
                         }
-                    } catch (e: Exception) {
-                        owner.userId = 0
                     }
                 } else {
                     owner.userId = 0
+                }
+
+                appTrafficTracker?.let { tracker ->
+                    if (tracker.isRecording.value && destinationAddress != null) {
+                        val proto = if (ipProtocol == 6) "TCP" else if (ipProtocol == 17) "UDP" else "IP"
+                        tracker.recordEvent(
+                            uid = resolvedUid,
+                            protocol = proto,
+                            destPort = destinationPort,
+                            destHostOrIp = destinationAddress,
+                            ruleHit = "tunnel_route",
+                            outbound = "proxy",
+                            result = "connected"
+                        )
+                    }
                 }
                 return owner
             }
@@ -548,29 +622,87 @@ class LibboxCore(
                             return
                         }
                         try {
-                            // Bound to physical non-VPN network to strictly prevent routing back into tun0
-                            val physicalNet = connectivityManager.allNetworks.firstOrNull { net ->
-                                val caps = connectivityManager.getNetworkCapabilities(net) ?: return@firstOrNull false
-                                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                            }
-                            val addrs = if (physicalNet != null) {
-                                physicalNet.getAllByName(domain)
-                            } else {
-                                java.net.InetAddress.getAllByName(domain)
-                            }
-                            if (addrs.isNullOrEmpty()) {
-                                ctx.errorCode(1)
-                            } else {
-                                val cleanIp = addrs.first().hostAddress?.substringBefore('%') ?: ""
-                                if (cleanIp.isNotEmpty()) {
-                                    ctx.success(cleanIp)
-                                } else {
-                                    ctx.errorCode(1)
+                            val active = connectivityManager.activeNetwork
+                            @Suppress("DEPRECATION")
+                            val scoredNetworks = connectivityManager.allNetworks.mapNotNull { net ->
+                                val caps = connectivityManager.getNetworkCapabilities(net) ?: return@mapNotNull null
+                                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+                                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
+                                var score = 0
+                                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) score += 100
+                                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)) score += 50
+                                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) score += 30
+                                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) score += 20
+                                if (net == active) score += 10
+                                net to score
+                            }.sortedByDescending { it.second }.map { it.first }
+
+                            var resolved: Array<InetAddress>? = null
+                            var lookupError: Exception? = null
+                            if (scoredNetworks.isNotEmpty()) {
+                                for (physicalNet in scoredNetworks) {
+                                    try {
+                                        val candidate = physicalNet.getAllByName(domain)
+                                        if (!candidate.isNullOrEmpty()) {
+                                            resolved = candidate
+                                            break
+                                        }
+                                    } catch (e: Exception) {
+                                        lookupError = e
+                                    }
                                 }
+                            } else if (activeTunProvider == null) {
+                                resolved = InetAddress.getAllByName(domain)
+                            } else {
+                                android.util.Log.e(
+                                    "LibboxCore",
+                                    "localDNSTransport: no non-VPN physical network for ${AddressValidator.maskHost(domain)}"
+                                )
+                                ctx.errorCode(2) // SERVFAIL: refuse falling back through tun0
+                                return
+                            }
+
+                            if (resolved.isNullOrEmpty()) {
+                                if (lookupError != null) {
+                                    android.util.Log.w(
+                                        "LibboxCore",
+                                        "localDNSTransport lookup failed for ${AddressValidator.maskHost(domain)}: ${lookupError.message}"
+                                    )
+                                }
+                                ctx.errorCode(3) // NXDOMAIN / empty
+                                return
+                            }
+
+                            val familyFiltered = resolved.asSequence()
+                                .filter { AddressValidator.isValidResolvedIp(it) }
+                                .filter { addr ->
+                                    when (network?.lowercase()) {
+                                        "ip4" -> addr is Inet4Address
+                                        "ip6" -> addr is Inet6Address
+                                        else -> true
+                                    }
+                                }
+                                .sortedBy { if (it is Inet4Address) 0 else 1 }
+                                .mapNotNull { it.hostAddress?.substringBefore('%') }
+                                .filter { it.isNotEmpty() }
+                                .distinct()
+                                .toList()
+
+                            if (familyFiltered.isEmpty()) {
+                                android.util.Log.w(
+                                    "LibboxCore",
+                                    "localDNSTransport: 0 valid addresses for ${AddressValidator.maskHost(domain)} network=$network"
+                                )
+                                ctx.errorCode(3)
+                            } else {
+                                ctx.success(familyFiltered.joinToString("\n"))
                             }
                         } catch (e: Exception) {
-                            ctx.errorCode(1)
+                            android.util.Log.w(
+                                "LibboxCore",
+                                "localDNSTransport exception for ${AddressValidator.maskHost(domain)}: ${e.message}"
+                            )
+                            ctx.errorCode(2)
                         }
                     }
                 }
@@ -626,7 +758,18 @@ class LibboxCore(
                         .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                         .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                         .build()
-                    connectivityManager.registerNetworkCallback(request, callback)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val thread = synchronized(netMonitorLock) {
+                            netMonitorThread?.quitSafely()
+                            HandlerThread("Nebula-NetMonitor").also {
+                                it.start()
+                                netMonitorThread = it
+                            }
+                        }
+                        connectivityManager.registerNetworkCallback(request, callback, Handler(thread.looper))
+                    } else {
+                        connectivityManager.registerNetworkCallback(request, callback)
+                    }
                 } catch (e: Exception) {
                     android.util.Log.e("LibboxCore", "Failed to register network callback: ${e.message}", e)
                 }

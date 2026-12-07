@@ -39,5 +39,6 @@ release/
 .agent/
 docs/*PROMPT.md
 dumped_live_config.json
+docs/evidence/
 
 

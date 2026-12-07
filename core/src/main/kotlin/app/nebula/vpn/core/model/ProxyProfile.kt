@@ -9,7 +9,10 @@ enum class ProtocolType {
     TROJAN,
     SHADOWSOCKS,
     HYSTERIA2,
-    TUIC
+    TUIC,
+    WIREGUARD,
+    SOCKS,
+    HTTP
 }
 
 @Serializable
@@ -44,16 +47,29 @@ data class TransportConfig(
 )
 
 @Serializable
+data class WireGuardConfig(
+    val localAddresses: List<String> = emptyList(),
+    val peerPublicKey: String = "",
+    val preSharedKey: String = "",
+    val reserved: List<Int> = emptyList(),
+    val mtu: Int = 1280
+)
+
+@Serializable
 data class ProxyProfile(
     val id: String,
     val name: String,
     val protocol: ProtocolType,
     val server: String,
     val port: Int,
-    val authSecret: String, // UUID, password, or SS method:password
-    val encryption: String = "none", // SS cipher or VMess security
+    val authSecret: String, // UUID, password, WG private key, or user:pass for SOCKS/HTTP
+    val encryption: String = "none", // SS cipher, VMess security, or Hysteria2 obfs type
     val tls: TlsConfig = TlsConfig(),
     val transport: TransportConfig = TransportConfig(),
+    val wireGuard: WireGuardConfig = WireGuardConfig(),
+    val obfsPassword: String = "",
+    val upMbps: Int = 0,
+    val downMbps: Int = 0,
     val packetEncoding: String = "xudp",
     val headerType: String = "",
     val detour: String? = null,
@@ -63,7 +79,11 @@ data class ProxyProfile(
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val isStub: Boolean
-        get() = server == "0.0.0.0" || (server == "127.0.0.1" && port == 1) || name.contains("HWID", ignoreCase = true) || name.contains("⚠️") || name.contains("не поддерживается", ignoreCase = true)
+        get() = server == "0.0.0.0" ||
+            (server == "127.0.0.1" && port == 1) ||
+            name.contains("HWID", ignoreCase = true) ||
+            name.contains("⚠️") ||
+            name.contains("не поддерживается", ignoreCase = true)
 
     fun toShareLink(): String {
         val encodedName = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
@@ -92,7 +112,7 @@ data class ProxyProfile(
                 } else {
                     params.add("security=none")
                 }
-                if (transport.type == TransportType.WS) {
+                if (transport.type == TransportType.WS || transport.type == TransportType.HTTP_UPGRADE) {
                     if (transport.path.isNotEmpty()) params.add("path=${java.net.URLEncoder.encode(transport.path, "UTF-8")}")
                     if (transport.host.isNotEmpty()) params.add("host=${transport.host}")
                 } else if (transport.type == TransportType.GRPC) {
@@ -124,6 +144,10 @@ data class ProxyProfile(
                 val params = mutableListOf<String>()
                 if (tls.serverName.isNotEmpty()) params.add("sni=${tls.serverName}")
                 if (tls.insecure) params.add("insecure=1")
+                if (obfsPassword.isNotEmpty()) {
+                    params.add("obfs=salamander")
+                    params.add("obfs-password=${java.net.URLEncoder.encode(obfsPassword, "UTF-8")}")
+                }
                 val query = if (params.isNotEmpty()) "?${params.joinToString("&")}" else ""
                 "hy2://$authSecret@$server:$port$query#$encodedName"
             }
@@ -132,6 +156,33 @@ data class ProxyProfile(
                 if (tls.serverName.isNotEmpty()) params.add("sni=${tls.serverName}")
                 params.add("alpn=h3")
                 "tuic://$authSecret@$server:$port?${params.joinToString("&")}#$encodedName"
+            }
+            ProtocolType.WIREGUARD -> {
+                val params = mutableListOf<String>()
+                if (wireGuard.peerPublicKey.isNotEmpty()) {
+                    params.add("publickey=${java.net.URLEncoder.encode(wireGuard.peerPublicKey, "UTF-8")}")
+                }
+                if (wireGuard.localAddresses.isNotEmpty()) {
+                    params.add("address=${java.net.URLEncoder.encode(wireGuard.localAddresses.joinToString(","), "UTF-8")}")
+                }
+                if (wireGuard.preSharedKey.isNotEmpty()) {
+                    params.add("presharedkey=${java.net.URLEncoder.encode(wireGuard.preSharedKey, "UTF-8")}")
+                }
+                if (wireGuard.reserved.isNotEmpty()) {
+                    params.add("reserved=${wireGuard.reserved.joinToString(",")}")
+                }
+                if (wireGuard.mtu > 0) params.add("mtu=${wireGuard.mtu}")
+                val encodedKey = java.net.URLEncoder.encode(authSecret, "UTF-8")
+                "wireguard://$encodedKey@$server:$port?${params.joinToString("&")}#$encodedName"
+            }
+            ProtocolType.SOCKS -> {
+                val userInfo = if (authSecret.isNotBlank()) "$authSecret@" else ""
+                "socks5://$userInfo$server:$port#$encodedName"
+            }
+            ProtocolType.HTTP -> {
+                val scheme = if (tls.enabled) "https" else "http"
+                val userInfo = if (authSecret.isNotBlank()) "$authSecret@" else ""
+                "$scheme://$userInfo$server:$port#$encodedName"
             }
         }
     }

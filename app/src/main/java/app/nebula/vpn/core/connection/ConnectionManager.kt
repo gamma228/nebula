@@ -12,6 +12,7 @@ interface ConnectionManager {
     suspend fun connect(profileId: String? = null)
     suspend fun disconnect()
     suspend fun switchServer(profileId: String)
+    suspend fun reloadIfConnected() {}
     suspend fun reconnect()
 
     fun onServiceConnected(profileName: String, isDegraded: Boolean = false, warning: String? = null)

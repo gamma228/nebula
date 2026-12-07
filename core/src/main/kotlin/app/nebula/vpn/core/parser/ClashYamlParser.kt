@@ -11,6 +11,7 @@ import app.nebula.vpn.core.model.RuleType
 import app.nebula.vpn.core.model.TlsConfig
 import app.nebula.vpn.core.model.TransportConfig
 import app.nebula.vpn.core.model.TransportType
+import app.nebula.vpn.core.model.WireGuardConfig
 import org.snakeyaml.engine.v2.api.Load
 import org.snakeyaml.engine.v2.api.LoadSettings
 import java.util.UUID
@@ -23,8 +24,17 @@ object ClashYamlParser {
         val rules: List<RoutingRule>
     )
 
+    private const val MAX_YAML_CHARS = 8 * 1024 * 1024
+
     fun parse(yamlContent: String): Result<ClashParsedResult> = try {
-        val settings = LoadSettings.builder().build()
+        if (yamlContent.length > MAX_YAML_CHARS) {
+            throw IllegalArgumentException("YAML content exceeds 8 MB safety limit")
+        }
+        val settings = LoadSettings.builder()
+            .setMaxAliasesForCollections(50)
+            .setCodePointLimit(MAX_YAML_CHARS)
+            .setAllowRecursiveKeys(false)
+            .build()
         val load = Load(settings)
         val data = load.loadFromString(yamlContent) as? Map<*, *>
             ?: return Result.Error(IllegalArgumentException("YAML root must be a map"))
@@ -298,6 +308,10 @@ object ClashYamlParser {
             }
             "hysteria2", "hy2" -> {
                 val password = map["password"]?.toString() ?: ""
+                val obfs = map["obfs"]?.toString() ?: ""
+                val obfsPassword = map["obfs-password"]?.toString() ?: ""
+                val upMbps = map["up"]?.toString()?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+                val downMbps = map["down"]?.toString()?.filter { it.isDigit() }?.toIntOrNull() ?: 0
                 ProxyProfile(
                     id = id,
                     name = name,
@@ -305,6 +319,10 @@ object ClashYamlParser {
                     server = server,
                     port = port,
                     authSecret = password,
+                    encryption = obfs,
+                    obfsPassword = obfsPassword,
+                    upMbps = upMbps,
+                    downMbps = downMbps,
                     tls = TlsConfig(
                         enabled = true,
                         serverName = sni,
@@ -330,6 +348,58 @@ object ClashYamlParser {
                         insecure = insecure,
                         alpn = if (alpnList.isNotEmpty()) alpnList else listOf("h3")
                     )
+                )
+            }
+            "wireguard" -> {
+                val privateKey = map["private-key"]?.toString() ?: ""
+                val publicKey = map["public-key"]?.toString() ?: ""
+                val psk = map["pre-shared-key"]?.toString() ?: ""
+                val ip4 = map["ip"]?.toString()?.takeIf { it.isNotBlank() }?.let { if ("/" in it) it else "$it/32" }
+                val ip6 = map["ipv6"]?.toString()?.takeIf { it.isNotBlank() }?.let { if ("/" in it) it else "$it/128" }
+                val addresses = listOfNotNull(ip4, ip6).ifEmpty { listOf("10.0.0.2/32") }
+                val reserved = (map["reserved"] as? List<*>)?.mapNotNull { it?.toString()?.toIntOrNull() } ?: emptyList()
+                val mtu = map["mtu"]?.toString()?.toIntOrNull() ?: 1280
+                ProxyProfile(
+                    id = id,
+                    name = name,
+                    protocol = ProtocolType.WIREGUARD,
+                    server = server,
+                    port = port,
+                    authSecret = privateKey,
+                    wireGuard = WireGuardConfig(
+                        localAddresses = addresses,
+                        peerPublicKey = publicKey,
+                        preSharedKey = psk,
+                        reserved = reserved,
+                        mtu = mtu
+                    )
+                )
+            }
+            "socks5", "socks" -> {
+                val username = map["username"]?.toString().orEmpty()
+                val password = map["password"]?.toString().orEmpty()
+                val auth = if (username.isNotEmpty() || password.isNotEmpty()) "$username:$password" else ""
+                ProxyProfile(
+                    id = id,
+                    name = name,
+                    protocol = ProtocolType.SOCKS,
+                    server = server,
+                    port = port,
+                    authSecret = auth
+                )
+            }
+            "http" -> {
+                val username = map["username"]?.toString().orEmpty()
+                val password = map["password"]?.toString().orEmpty()
+                val auth = if (username.isNotEmpty() || password.isNotEmpty()) "$username:$password" else ""
+                ProxyProfile(
+                    id = id,
+                    name = name,
+                    protocol = ProtocolType.HTTP,
+                    server = server,
+                    port = port,
+                    authSecret = auth,
+                    tls = TlsConfig(enabled = isTls, serverName = sni, insecure = insecure)
                 )
             }
             else -> null

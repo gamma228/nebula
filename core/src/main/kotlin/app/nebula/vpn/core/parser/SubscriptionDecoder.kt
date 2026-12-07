@@ -53,7 +53,7 @@ object SubscriptionDecoder {
         }
 
         // 2. Check sing-box JSON
-        if (trimmed.startsWith("{") && (trimmed.contains("\"outbounds\"") || trimmed.contains("\"inbounds\""))) {
+        if (trimmed.startsWith("{") && (trimmed.contains("\"outbounds\"") || trimmed.contains("\"inbounds\"") || trimmed.contains("\"endpoints\""))) {
             when (val sbResult = SingBoxJsonParser.parse(trimmed)) {
                 is Result.Success -> {
                     if (sbResult.data.profiles.isNotEmpty()) {

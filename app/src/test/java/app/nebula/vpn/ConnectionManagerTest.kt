@@ -4,6 +4,8 @@ import app.nebula.vpn.core.connection.ConnectionManager
 import app.nebula.vpn.core.connection.DefaultConnectionManager
 import app.nebula.vpn.core.connection.VpnServiceController
 import app.nebula.vpn.core.model.ConnectionState
+import app.nebula.vpn.core.model.ProtocolType
+import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.TrafficStats
 import app.nebula.vpn.core.proxy.ProxyCore
 import app.nebula.vpn.core.proxy.TunProvider
@@ -40,6 +42,17 @@ class ConnectionManagerTest {
 
     @Before
     fun setup() {
+        coEvery { profileRepository.getProfileById(any()) } answers {
+            val id = firstArg<String>()
+            ProxyProfile(
+                id = id,
+                name = "Test Node $id",
+                protocol = ProtocolType.VLESS,
+                server = "1.2.3.4",
+                port = 443,
+                authSecret = "valid-uuid-1234"
+            )
+        }
         connectionManager = DefaultConnectionManager(
             profileRepository = profileRepository,
             settingsRepository = settingsRepository,

@@ -1,0 +1,242 @@
+package app.nebula.vpn.core.builder
+
+import app.nebula.vpn.core.model.AppRoutingMode
+import app.nebula.vpn.core.model.ProtocolType
+import app.nebula.vpn.core.model.ProxyProfile
+import app.nebula.vpn.core.model.Result
+import app.nebula.vpn.core.model.RoutingRule
+import app.nebula.vpn.core.model.RuleAction
+import app.nebula.vpn.core.model.RuleType
+import app.nebula.vpn.core.model.TlsConfig
+import app.nebula.vpn.core.model.TransportConfig
+import app.nebula.vpn.core.model.TransportType
+import app.nebula.vpn.core.parser.SingBoxJsonParser
+import app.nebula.vpn.core.parser.Sip008ShadowsocksParser
+import app.nebula.vpn.core.parser.XrayJsonParser
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class CoreConfigAndCompatibilityRegressionTest {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun resolveSingBoxBinary(): File {
+        val candidates = listOf(
+            File("C:/Users/User/tools/sing-box.exe"),
+            File("desktop/resources/sing-box.exe"),
+            File("../desktop/resources/sing-box.exe")
+        )
+        return candidates.firstOrNull { it.exists() }
+            ?: error("sing-box.exe not found in expected paths: $candidates")
+    }
+
+    private fun assertValidSingBoxConfig(configJson: String, label: String) {
+        val bin = resolveSingBoxBinary()
+        val tmp = File.createTempFile("nebula-reg-", "-$label.json")
+        try {
+            tmp.writeText(configJson, Charsets.UTF_8)
+            val proc = ProcessBuilder(bin.absolutePath, "check", "-c", tmp.absolutePath)
+                .redirectErrorStream(true)
+                .start()
+            val out = proc.inputStream.bufferedReader().readText()
+            val code = proc.waitFor()
+            assertEquals("sing-box check failed for $label:\n$out", 0, code)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun `all compatibility option combinations generate valid sing-box config with safe rules and detours`() {
+        val profile = ProxyProfile(
+            id = "node-compat",
+            name = "Compat-VLESS",
+            protocol = ProtocolType.VLESS,
+            server = "vpn.example.org",
+            port = 443,
+            authSecret = "00000000-0000-0000-0000-000000000001",
+            tls = TlsConfig(enabled = true, serverName = "vpn.example.org", alpn = listOf("h2")),
+            transport = TransportConfig(type = TransportType.WS, path = "/ws", host = "vpn.example.org")
+        )
+        val rules = listOf(
+            RoutingRule(id = "r1", type = RuleType.DOMAIN_SUFFIX, value = ".ru", action = RuleAction.DIRECT, priority = 1),
+            RoutingRule(id = "r2", type = RuleType.DOMAIN_SUFFIX, value = "direct.example.com", action = RuleAction.DIRECT, priority = 2),
+            RoutingRule(id = "r3", type = RuleType.DOMAIN, value = "exact.example.com", action = RuleAction.DIRECT, priority = 3),
+            RoutingRule(id = "r4", type = RuleType.IP_CIDR, value = "198.51.100.0/24", action = RuleAction.DIRECT, priority = 4),
+            RoutingRule(id = "r5", type = RuleType.DOMAIN_SUFFIX, value = "ads.example.com", action = RuleAction.BLOCK, priority = 5)
+        )
+
+        val routingModes = listOf(AppRoutingMode.GLOBAL, AppRoutingMode.FORWARD_APPS, AppRoutingMode.BYPASS_APPS)
+        val ipv6Modes = listOf("OFF", "ON", "FOLLOW_NETWORK")
+        var comboIndex = 0
+
+        for (mode in routingModes) {
+            for (blockQuic in listOf(false, true)) {
+                for (exemptWearable in listOf(false, true)) {
+                    for (ipv6Mode in ipv6Modes) {
+                        for (fakeDns in listOf(false, true)) {
+                            comboIndex++
+                            val cfgJson = SingBoxConfigBuilder.build(
+                                SingBoxConfigBuilder.BuildConfig(
+                                    activeProfile = profile,
+                                    customRules = rules,
+                                    routingMode = mode,
+                                    targetPackages = setOf("org.telegram.messenger"),
+                                    fakeDnsEnabled = fakeDns,
+                                    ipv6Enabled = (ipv6Mode == "ON"),
+                                    ipv6Mode = ipv6Mode,
+                                    blockQuic = blockQuic,
+                                    exemptWearableQuic = exemptWearable,
+                                    lanSharingEnabled = (comboIndex % 2 == 0),
+                                    lanSharingPort = 2081,
+                                    lanSharingPassword = "lan"
+                                )
+                            )
+
+                            val root = json.parseToJsonElement(cfgJson).jsonObject
+                            val route = root["route"]!!.jsonObject
+                            assertEquals("proxy", route["final"]!!.jsonPrimitive.content)
+
+                            val routeRules = route["rules"]!!.jsonArray
+                            val hijackIdx = routeRules.indexOfFirst {
+                                it.jsonObject["action"]?.jsonPrimitive?.content == "hijack-dns"
+                            }
+                            assertTrue("DNS hijack must exist in route.rules", hijackIdx >= 0)
+
+                            if (blockQuic) {
+                                val firstRejectIdx = routeRules.indexOfFirst {
+                                    it.jsonObject["action"]?.jsonPrimitive?.content == "reject"
+                                }
+                                assertTrue("DNS hijack must precede QUIC reject rules", hijackIdx < firstRejectIdx)
+
+                                if (exemptWearable) {
+                                    val logicalRejects = routeRules.filter {
+                                        it.jsonObject["type"]?.jsonPrimitive?.content == "logical" &&
+                                            it.jsonObject["mode"]?.jsonPrimitive?.content == "and" &&
+                                            it.jsonObject["action"]?.jsonPrimitive?.content == "reject"
+                                    }
+                                    assertEquals(2, logicalRejects.size)
+                                    // Must NOT route com.google.android.gms straight to proxy before DNS/direct rules!
+                                    val earlyGmsProxyRule = routeRules.take(firstRejectIdx).any {
+                                        val pkgArr = it.jsonObject["package_name"] as? JsonArray
+                                        pkgArr?.any { p -> p.jsonPrimitive.content == "com.google.android.gms" } == true &&
+                                            it.jsonObject["outbound"]?.jsonPrimitive?.content == "proxy"
+                                    }
+                                    assertFalse("Wearable package rule must not bypass DNS/custom rules", earlyGmsProxyRule)
+                                }
+                            }
+
+                            // Verify DNS rules do not put IP_CIDR into domain_suffix and do not duplicate .ru
+                            val dns = root["dns"]!!.jsonObject
+                            val dnsServers = dns["servers"]!!.jsonArray.map { it.jsonObject }
+                            val remoteDoh = dnsServers.first { it["tag"]?.jsonPrimitive?.content == "dns-remote-doh" }
+                            assertEquals("proxy", remoteDoh["detour"]?.jsonPrimitive?.content)
+
+                            val dnsRules = dns["rules"]!!.jsonArray.map { it.jsonObject }
+                            val allSuffixes = dnsRules.flatMap { r ->
+                                (r["domain_suffix"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
+                            }
+                            assertFalse("IP_CIDR must not enter DNS domain_suffix", "198.51.100.0/24" in allSuffixes)
+                            assertEquals("ru suffix must appear exactly once", 1, allSuffixes.count { it == "ru" })
+
+                            // Validate actual syntax against real sing-box binary
+                            assertValidSingBoxConfig(cfgJson, "combo-$comboIndex")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `parsers extract raw shadowsocks password and builder cleans legacy method prefix`() {
+        val singBoxJson = """
+            {
+              "outbounds": [
+                {
+                  "type": "shadowsocks",
+                  "tag": "ss-node",
+                  "server": "185.10.20.30",
+                  "server_port": 8388,
+                  "method": "chacha20-ietf-poly1305",
+                  "password": "raw-password-without-prefix"
+                }
+              ]
+            }
+        """.trimIndent()
+        val sbParsed = SingBoxJsonParser.parse(singBoxJson)
+        assertTrue(sbParsed is Result.Success)
+        val sbProfile = (sbParsed as Result.Success).data.profiles.single()
+        assertEquals("raw-password-without-prefix", sbProfile.authSecret)
+        assertEquals("chacha20-ietf-poly1305", sbProfile.encryption)
+
+        val xrayJson = """
+            {
+              "outbounds": [
+                {
+                  "protocol": "shadowsocks",
+                  "settings": {
+                    "servers": [
+                      {
+                        "address": "185.10.20.31",
+                        "port": 8388,
+                        "method": "aes-256-gcm",
+                        "password": "xray-raw-password"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val xrayParsed = XrayJsonParser.parse(xrayJson)
+        assertTrue(xrayParsed is Result.Success)
+        val xrayProfile = (xrayParsed as Result.Success).data.profiles.single()
+        assertEquals("xray-raw-password", xrayProfile.authSecret)
+        assertEquals("aes-256-gcm", xrayProfile.encryption)
+
+        val sip008Json = """
+            {
+              "version": 1,
+              "servers": [
+                {
+                  "remarks": "SIP008-SS",
+                  "server": "185.10.20.32",
+                  "server_port": 8388,
+                  "method": "aes-128-gcm",
+                  "password": "sip008-raw-password"
+                }
+              ]
+            }
+        """.trimIndent()
+        val sipParsed = Sip008ShadowsocksParser.parse(sip008Json)
+        assertTrue(sipParsed is Result.Success)
+        val sipProfile = (sipParsed as Result.Success).data.profiles.single()
+        assertEquals("sip008-raw-password", sipProfile.authSecret)
+
+        // Legacy stored profile with "$method:$password" prefix in authSecret must be cleaned by builder
+        val legacyStored = ProxyProfile(
+            id = "legacy-ss",
+            name = "Legacy SS",
+            protocol = ProtocolType.SHADOWSOCKS,
+            server = "185.10.20.33",
+            port = 8388,
+            authSecret = "aes-128-gcm:legacyPass99",
+            encryption = "aes-128-gcm"
+        )
+        val cfg = SingBoxConfigBuilder.build(SingBoxConfigBuilder.BuildConfig(activeProfile = legacyStored))
+        val root = Json.parseToJsonElement(cfg).jsonObject
+        val out = root["outbounds"]!!.jsonArray.first { it.jsonObject["tag"]?.jsonPrimitive?.content == "proxy" }.jsonObject
+        assertEquals("legacyPass99", out["password"]?.jsonPrimitive?.content)
+        assertValidSingBoxConfig(cfg, "legacy-ss-cleaned")
+    }
+}

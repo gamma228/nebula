@@ -61,7 +61,7 @@ object Sip008ShadowsocksParser {
                         protocol = ProtocolType.SHADOWSOCKS,
                         server = server,
                         port = port,
-                        authSecret = "$method:$password",
+                        authSecret = password,
                         encryption = method
                     )
                 )

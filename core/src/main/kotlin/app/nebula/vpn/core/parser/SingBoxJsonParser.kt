@@ -6,6 +6,7 @@ import app.nebula.vpn.core.model.Result
 import app.nebula.vpn.core.model.TlsConfig
 import app.nebula.vpn.core.model.TransportConfig
 import app.nebula.vpn.core.model.TransportType
+import app.nebula.vpn.core.model.WireGuardConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -32,10 +33,16 @@ object SingBoxJsonParser {
     fun parse(content: String): Result<ParseResult> {
         return try {
             val rootElement = json.parseToJsonElement(content.trim())
-            val outboundsArray: JsonArray = when (rootElement) {
-                is JsonObject -> rootElement["outbounds"]?.jsonArray
-                    ?: return Result.Error(IllegalArgumentException("sing-box JSON missing 'outbounds' array"))
-                is JsonArray -> rootElement
+            val outboundsArray = mutableListOf<kotlinx.serialization.json.JsonElement>()
+            when (rootElement) {
+                is JsonObject -> {
+                    rootElement["outbounds"]?.jsonArray?.let { outboundsArray.addAll(it) }
+                    rootElement["endpoints"]?.jsonArray?.let { outboundsArray.addAll(it) }
+                    if (outboundsArray.isEmpty()) {
+                        return Result.Error(IllegalArgumentException("sing-box JSON missing 'outbounds' or 'endpoints' array"))
+                    }
+                }
+                is JsonArray -> outboundsArray.addAll(rootElement)
                 else -> return Result.Error(IllegalArgumentException("Invalid JSON root: expected object or array"))
             }
 
@@ -88,18 +95,65 @@ object SingBoxJsonParser {
             "shadowsocks" -> ProtocolType.SHADOWSOCKS
             "hysteria2" -> ProtocolType.HYSTERIA2
             "tuic" -> ProtocolType.TUIC
+            "wireguard" -> ProtocolType.WIREGUARD
+            "socks" -> ProtocolType.SOCKS
+            "http" -> ProtocolType.HTTP
             else -> return null
+        }
+
+        if (protocol == ProtocolType.WIREGUARD) {
+            val wgServer = server.ifBlank {
+                obj["peers"]?.jsonArray?.firstOrNull()?.jsonObject?.str("address") ?: ""
+            }
+            val wgPort = obj.int("server_port")
+                ?: obj["peers"]?.jsonArray?.firstOrNull()?.jsonObject?.int("port")
+                ?: 51820
+            val peerPublicKey = obj.str("peer_public_key")
+                ?: obj["peers"]?.jsonArray?.firstOrNull()?.jsonObject?.str("public_key")
+                ?: ""
+            val psk = obj.str("pre_shared_key")
+                ?: obj["peers"]?.jsonArray?.firstOrNull()?.jsonObject?.str("pre_shared_key")
+                ?: ""
+            val addresses = (obj["local_address"] ?: obj["address"])?.jsonArray
+                ?.mapNotNull { it.jsonPrimitive.content }
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf("10.0.0.2/32")
+            val reserved = obj["reserved"]?.jsonArray
+                ?.mapNotNull { it.jsonPrimitive.content.toIntOrNull() }
+                ?: emptyList()
+            val mtu = obj.int("mtu") ?: 1280
+            return ProxyProfile(
+                id = UUID.randomUUID().toString(),
+                name = tag,
+                protocol = ProtocolType.WIREGUARD,
+                server = wgServer,
+                port = wgPort,
+                authSecret = obj.str("private_key") ?: "",
+                wireGuard = WireGuardConfig(
+                    localAddresses = addresses,
+                    peerPublicKey = peerPublicKey,
+                    preSharedKey = psk,
+                    reserved = reserved,
+                    mtu = mtu
+                )
+            )
         }
 
         val authSecret = when (protocol) {
             ProtocolType.VLESS, ProtocolType.VMESS -> obj.str("uuid") ?: ""
             ProtocolType.TROJAN, ProtocolType.HYSTERIA2 -> obj.str("password") ?: ""
-            ProtocolType.TUIC -> obj.str("uuid") ?: obj.str("password") ?: ""
-            ProtocolType.SHADOWSOCKS -> {
-                val method = obj.str("method") ?: "aes-128-gcm"
-                val password = obj.str("password") ?: ""
-                "$method:$password"
+            ProtocolType.TUIC -> {
+                val u = obj.str("uuid").orEmpty()
+                val p = obj.str("password").orEmpty()
+                if (u.isNotEmpty() && p.isNotEmpty()) "$u:$p" else u.ifEmpty { p }
             }
+            ProtocolType.SHADOWSOCKS -> obj.str("password") ?: ""
+            ProtocolType.SOCKS, ProtocolType.HTTP -> {
+                val u = obj.str("username").orEmpty()
+                val p = obj.str("password").orEmpty()
+                if (u.isNotEmpty() || p.isNotEmpty()) "$u:$p" else ""
+            }
+            ProtocolType.WIREGUARD -> obj.str("private_key") ?: ""
         }
 
         val flow = obj.str("flow") ?: ""

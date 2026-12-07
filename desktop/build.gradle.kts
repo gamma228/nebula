@@ -28,7 +28,7 @@ compose.desktop {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe)
             packageName = "Nebula"
-            packageVersion = "1.2.1"
+            packageVersion = "2.0.0"
             description = "Nebula VPN Desktop Client"
             vendor = "Nebula"
             windows {

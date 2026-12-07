@@ -48,6 +48,12 @@ class VpnRepository @Inject constructor(
         }
     }
 
+    fun reloadIfConnected() {
+        repositoryScope.launch {
+            connectionManager.reloadIfConnected()
+        }
+    }
+
     fun stopVpn() {
         repositoryScope.launch {
             connectionManager.disconnect()

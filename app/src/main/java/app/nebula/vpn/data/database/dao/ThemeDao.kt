@@ -14,11 +14,17 @@ interface ThemeDao {
     @Query("SELECT * FROM saved_themes ORDER BY createdAt DESC")
     fun getAllThemes(): Flow<List<ThemeEntity>>
 
+    @Query("SELECT * FROM saved_themes WHERE id = :id LIMIT 1")
+    suspend fun getThemeById(id: String): ThemeEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTheme(theme: ThemeEntity)
 
     @Delete
     suspend fun deleteTheme(theme: ThemeEntity)
+
+    @Query("DELETE FROM saved_themes WHERE id = :id")
+    suspend fun deleteThemeById(id: String)
 
     @Query("DELETE FROM saved_themes")
     suspend fun deleteAllThemes()

@@ -46,9 +46,9 @@ class StabilityDiagnosticsTest {
             Connecting to https://my-private-server.org:8443/subscribe?token=secret_abc123
             Resolved target to 198.51.100.45:443
             User UUID: 550e8400-e29b-41d4-a716-446655440000
-            Carrier bridge 127.0.0.1:9050 connected, TUN DNS at 172.19.0.2
+            Local SOCKS proxy 127.0.0.1:9050 connected, TUN DNS at 172.19.0.2
             Outbound parameters: password=superSecretPassword&pbk=AbCdEf1234567890
-            Bridge node fingerprint: 1234567890abcdef1234567890abcdef12345678
+            Relay node fingerprint: 1234567890abcdef1234567890abcdef12345678
         """.trimIndent()
 
         val sanitized = StabilityDiagnosticsCollector.sanitizeText(rawInput)
@@ -72,7 +72,7 @@ class StabilityDiagnosticsTest {
         assertFalse("Public key pbk must be redacted", sanitized.contains("AbCdEf1234567890"))
         assertTrue("pbk= must be redacted", sanitized.contains("pbk=[REDACTED]"))
 
-        assertFalse("Tor fingerprint must be redacted", sanitized.contains("1234567890abcdef1234567890abcdef12345678"))
+        assertFalse("Hex fingerprint must be redacted", sanitized.contains("1234567890abcdef1234567890abcdef12345678"))
         assertTrue("Fingerprint marker must be present", sanitized.contains("[FINGERPRINT]"))
     }
 

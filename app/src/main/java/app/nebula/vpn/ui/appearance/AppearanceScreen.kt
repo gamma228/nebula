@@ -1,13 +1,19 @@
 package app.nebula.vpn.ui.appearance
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -18,718 +24,937 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import app.nebula.vpn.R
+import app.nebula.vpn.core.model.BackgroundType
 import app.nebula.vpn.core.model.ButtonShape
+import app.nebula.vpn.core.model.ConnectionState
+import app.nebula.vpn.core.model.SurfaceStyle
+import app.nebula.vpn.core.model.ThemeConfig
 import app.nebula.vpn.core.model.ThemeMode
+import app.nebula.vpn.ui.components.NebulaBanner
+import app.nebula.vpn.ui.components.NebulaBannerTone
 import app.nebula.vpn.ui.components.NebulaColorPicker
+import app.nebula.vpn.ui.components.NebulaConfirmationDialog
+import app.nebula.vpn.ui.components.NebulaConnectControl
+import app.nebula.vpn.ui.components.NebulaConnectionVisualState
+import app.nebula.vpn.ui.components.NebulaDangerButton
+import app.nebula.vpn.ui.components.NebulaFilterChip
+import app.nebula.vpn.ui.components.NebulaOutlinedButton
+import app.nebula.vpn.ui.components.NebulaPrimaryButton
+import app.nebula.vpn.ui.components.NebulaSecondaryButton
+import app.nebula.vpn.ui.components.NebulaSegmentedTabs
+import app.nebula.vpn.ui.components.NebulaSlider
+import app.nebula.vpn.ui.components.NebulaStatusPill
+import app.nebula.vpn.ui.components.NebulaSurfaceCard
 import app.nebula.vpn.ui.theme.NebulaTheme
-import coil.compose.AsyncImage
+import app.nebula.vpn.ui.theme.parseColor
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceScreen(
     viewModel: AppearanceViewModel,
     modifier: Modifier = Modifier
 ) {
-    val theme by viewModel.activeTheme.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val colors = NebulaTheme.colors
-    val spacing = NebulaTheme.spacing
     val shapes = NebulaTheme.shapes
+    val spacing = NebulaTheme.spacing
     val typography = NebulaTheme.typography
 
-    var showUrlDialog by remember { mutableStateOf(false) }
-    var urlInputText by remember { mutableStateOf("") }
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+    val activeTheme by viewModel.activeTheme.collectAsState()
+    val savedThemes by viewModel.savedThemes.collectAsState()
+    val extractedWallpaperColors by viewModel.extractedWallpaperColors.collectAsState()
+    val pendingImportPreview by viewModel.pendingImportPreview.collectAsState()
+    val pendingRiskyTheme by viewModel.pendingRiskyTheme.collectAsState()
+    val revertCountdown by viewModel.revertCountdown.collectAsState()
+
+    var hubTabIndex by remember { mutableIntStateOf(0) } // 0 = Basic, 1 = Advanced
+    val isAdvanced = hubTabIndex == 1
+    var searchQuery by remember { mutableStateOf("") }
+
+    var showResetDialog by remember { mutableStateOf(false) }
+    var showEyedropper by remember { mutableStateOf(false) }
+    var showSaveThemeDialog by remember { mutableStateOf(false) }
+    var renamingTheme by remember { mutableStateOf<ThemeConfig?>(null) }
+    var exportWithWallpaper by remember { mutableStateOf(false) }
+
+    val themeAppliedMsg = stringResource(R.string.appearance_theme_imported)
+    val themeInvalidMsg = stringResource(R.string.appearance_theme_invalid)
+
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            viewModel.setInAppBackgroundImageFromUri(uri)
+        uri?.let {
+            viewModel.importCustomFont(
+                uri = it,
+                onSuccess = { Toast.makeText(context, "Custom font imported", Toast.LENGTH_SHORT).show() },
+                onError = { err -> Toast.makeText(context, err, Toast.LENGTH_LONG).show() }
+            )
         }
+    }
+
+    val themeImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            viewModel.prepareThemeImport(
+                uri = it,
+                onError = { err -> Toast.makeText(context, "$themeInvalidMsg: $err", Toast.LENGTH_LONG).show() }
+            )
+        }
+    }
+
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.setInAppBackgroundImageFromUri(it) }
+    }
+
+    fun matchesSearch(vararg keywords: String): Boolean {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) return true
+        return keywords.any { it.lowercase().contains(q) }
+    }
+
+    // Dialogs
+    pendingImportPreview?.let { preview ->
+        ImportThemePreviewDialog(
+            preview = preview,
+            onConfirm = {
+                viewModel.confirmPendingImport(
+                    onSuccess = { Toast.makeText(context, themeAppliedMsg, Toast.LENGTH_SHORT).show() },
+                    onError = { err -> Toast.makeText(context, err, Toast.LENGTH_LONG).show() }
+                )
+            },
+            onDismiss = { viewModel.dismissPendingImport() }
+        )
+    }
+
+    if (showEyedropper) {
+        WallpaperEyedropperDialog(
+            loadBitmap = { viewModel.loadEyedropperBitmap() },
+            onPickPrimary = { hex -> viewModel.setPrimaryColor(hex) },
+            onPickAccent = { hex -> viewModel.setAccentColor(hex) },
+            onDismiss = { showEyedropper = false }
+        )
+    }
+
+    if (showSaveThemeDialog) {
+        SaveThemeNameDialog(
+            initialName = activeTheme.name.ifBlank { "My Nebula Theme" },
+            title = stringResource(R.string.appearance_save_theme),
+            onConfirm = { name ->
+                viewModel.saveCurrentThemeAs(name)
+                showSaveThemeDialog = false
+            },
+            onDismiss = { showSaveThemeDialog = false }
+        )
+    }
+
+    renamingTheme?.let { target ->
+        SaveThemeNameDialog(
+            initialName = target.name,
+            title = stringResource(R.string.appearance_rename),
+            onConfirm = { newName ->
+                viewModel.renameSavedTheme(target, newName)
+                renamingTheme = null
+            },
+            onDismiss = { renamingTheme = null }
+        )
+    }
+
+    if (showResetDialog) {
+        NebulaConfirmationDialog(
+            title = stringResource(R.string.appearance_reset_all),
+            message = stringResource(R.string.appearance_reset_confirm),
+            confirmText = stringResource(R.string.common_ok),
+            cancelText = stringResource(R.string.common_cancel),
+            isDestructive = true,
+            onConfirm = {
+                viewModel.resetAllToDefault()
+                showResetDialog = false
+            },
+            onDismiss = { showResetDialog = false }
+        )
     }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(spacing.md),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.md)
     ) {
-        item {
-            Text(
-                text = stringResource(R.string.appearance_title),
-                style = typography.displayLarge.copy(fontSize = 24.sp),
-                color = colors.textPrimary
-            )
-        }
-
-        // Theme Presets
-        item {
-            Text(
-                text = stringResource(R.string.theme_preset),
-                style = typography.titleMedium,
-                color = colors.textPrimary
-            )
-            Spacer(modifier = Modifier.height(spacing.xs))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
-            ) {
-                PresetCard(
-                    title = "Emerald",
-                    color = Color(0xFF00D084),
-                    isSelected = theme.presetId == "emerald_cyber",
-                    onClick = { viewModel.applyPreset("emerald_cyber") },
-                    modifier = Modifier.weight(1f)
+        // 10s Risky Change Safety Confirmation Banner
+        if (pendingRiskyTheme != null) {
+            item {
+                NebulaBanner(
+                    title = stringResource(R.string.appearance_safety_confirm_title),
+                    subtitle = stringResource(R.string.appearance_safety_confirm_desc, revertCountdown),
+                    tone = NebulaBannerTone.WARNING,
+                    actionText = stringResource(R.string.appearance_keep),
+                    onActionClick = { viewModel.confirmRiskyTheme() }
                 )
-                PresetCard(
-                    title = "Crimson",
-                    color = Color(0xFFE60049),
-                    isSelected = theme.presetId == "oled_crimson",
-                    onClick = { viewModel.applyPreset("oled_crimson") },
-                    modifier = Modifier.weight(1f)
-                )
-                PresetCard(
-                    title = "Violet",
-                    color = Color(0xFF8A2BE2),
-                    isSelected = theme.presetId == "cyber_violet",
-                    onClick = { viewModel.applyPreset("cyber_violet") },
-                    modifier = Modifier.weight(1f)
-                )
-                PresetCard(
-                    title = "Mono",
-                    color = Color(0xFFFFFFFF),
-                    isSelected = theme.presetId == "monochrome",
-                    onClick = { viewModel.applyPreset("monochrome") },
-                    modifier = Modifier.weight(1f)
+                Spacer(modifier = Modifier.height(6.dp))
+                NebulaOutlinedButton(
+                    text = stringResource(R.string.appearance_revert),
+                    onClick = { viewModel.revertRiskyTheme() },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
 
-        // Theme Mode
+        // Top Search & Basic/Advanced Segmented Toggle
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = colors.surface),
-                shape = shapes.card,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, colors.borderSubtle, shapes.card)
-            ) {
-                Column(modifier = Modifier.padding(spacing.md)) {
-                    Text(
-                        text = stringResource(R.string.appearance_display_mode),
-                        style = typography.titleMedium,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(spacing.sm))
-                    Row(
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.appearance_search_hint),
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.textMuted)
+                    },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = colors.textMuted)
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = shapes.card,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.borderSubtle,
+                        focusedContainerColor = colors.surfaceGlass,
+                        unfocusedContainerColor = colors.surfaceGlass,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                NebulaSegmentedTabs(
+                    tabs = listOf(
+                        stringResource(R.string.appearance_tab_basic),
+                        stringResource(R.string.appearance_tab_advanced)
+                    ),
+                    selectedIndex = hubTabIndex,
+                    onTabSelected = { hubTabIndex = it }
+                )
+            }
+        }
+
+        // Live Preview Card (always visible unless user filters specifically for something else)
+        if (searchQuery.isBlank()) {
+            item {
+                NebulaSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        ThemeModeChip(
-                            title = stringResource(R.string.theme_mode_amoled),
-                            isSelected = theme.mode == ThemeMode.AMOLED,
-                            onClick = { viewModel.setThemeMode(ThemeMode.AMOLED) },
-                            modifier = Modifier.weight(1f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.appearance_preview).uppercase(),
+                                style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = colors.textMuted
+                            )
+                            NebulaStatusPill(
+                                state = NebulaConnectionVisualState.CONNECTED,
+                                label = activeTheme.name
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(spacing.sm))
+                        NebulaConnectControl(
+                            state = ConnectionState.Connected("Aurora Relay"),
+                            onClick = {},
+                            modifier = Modifier.padding(vertical = spacing.xs)
                         )
-                        ThemeModeChip(
-                            title = stringResource(R.string.theme_mode_dark),
-                            isSelected = theme.mode == ThemeMode.DARK,
-                            onClick = { viewModel.setThemeMode(ThemeMode.DARK) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        ThemeModeChip(
-                            title = stringResource(R.string.theme_mode_light),
-                            isSelected = theme.mode == ThemeMode.LIGHT,
-                            onClick = { viewModel.setThemeMode(ThemeMode.LIGHT) },
-                            modifier = Modifier.weight(1f)
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                        Text(
+                            text = "${activeTheme.direction.name} · ${activeTheme.surfaceStyle.name} · ${stringResource(R.string.appearance_contrast_guarded)}",
+                            style = typography.labelSmall,
+                            color = colors.textMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        // Custom Color & Palette (Sliders for Hue, Saturation, Brightness + 12 Swatches)
-        item {
-            NebulaColorPicker(
-                primaryColorHex = theme.primaryColorHex,
-                accentColorHex = theme.accentColorHex,
-                onPrimaryColorChanged = { viewModel.setPrimaryColor(it) },
-                onAccentColorChanged = { viewModel.setAccentColor(it) }
-            )
-        }
-
-        // Button Shape & Neon Borders
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = colors.surface),
-                shape = shapes.card,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, colors.borderSubtle, shapes.card)
-            ) {
-                Column(modifier = Modifier.padding(spacing.md)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.appearance_neon_borders),
-                            style = typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            color = colors.textPrimary
-                        )
-                        Switch(
-                            checked = theme.neonBordersEnabled,
-                            onCheckedChange = { viewModel.toggleNeonBorders() },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.primary,
-                                checkedTrackColor = colors.primary.copy(alpha = 0.5f)
-                            ),
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(spacing.md))
-
-                    Text(
-                        text = stringResource(R.string.appearance_corner_style),
-                        style = typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = colors.textPrimary
+        // Section 1: Built-in Presets Gallery + Saved User Themes
+        if (matchesSearch("preset", "theme", "aurora", "mono", "material", "saved", "темы", "пресеты", "теми", "预设", "design")) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    HubSectionHeader(
+                        icon = Icons.Rounded.Palette,
+                        title = stringResource(R.string.appearance_section_presets)
                     )
-                    Spacer(modifier = Modifier.height(spacing.xs))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
-                    ) {
-                        ShapeChip(
-                            title = stringResource(R.string.appearance_shape_squircle),
-                            isSelected = theme.buttonShape == ButtonShape.SQUIRCLE,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            viewModel.setButtonShape(ButtonShape.SQUIRCLE)
-                        }
-                        ShapeChip(
-                            title = stringResource(R.string.appearance_shape_rounded),
-                            isSelected = theme.buttonShape == ButtonShape.ROUNDED,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            viewModel.setButtonShape(ButtonShape.ROUNDED)
-                        }
-                        ShapeChip(
-                            title = stringResource(R.string.appearance_shape_sharp),
-                            isSelected = theme.buttonShape == ButtonShape.SHARP,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            viewModel.setButtonShape(ButtonShape.SHARP)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(spacing.sm))
-
-                    // Live Interactive Preview Box of Current Shape
-                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shapes.button)
-                            .background(colors.surfaceElevated)
-                            .border(1.dp, colors.primary.copy(alpha = 0.5f), shapes.button)
-                            .padding(spacing.sm),
-                        contentAlignment = Alignment.Center
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                     ) {
-                        Text(
-                            text = when (theme.buttonShape) {
-                                ButtonShape.SQUIRCLE -> "✦ Squircle (16dp)"
-                                ButtonShape.ROUNDED -> "● Rounded (24dp+)"
-                                ButtonShape.SHARP -> "■ Sharp (4dp)"
-                            },
-                            style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = colors.primary
-                        )
+                        viewModel.builtinPresets.forEach { preset ->
+                            PresetTileCard(
+                                preset = preset,
+                                isSelected = activeTheme.presetId == preset.presetId,
+                                onClick = { viewModel.applyPreset(preset.presetId) }
+                            )
+                        }
                     }
-                }
-            }
-        }
 
-        // In-App Background Customization
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = colors.surface),
-                shape = shapes.card,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, colors.borderSubtle, shapes.card)
-            ) {
-                Column(modifier = Modifier.padding(spacing.md)) {
+                    Spacer(modifier = Modifier.height(spacing.xs))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.background_title),
-                            style = typography.titleMedium,
+                            text = stringResource(R.string.appearance_saved_themes),
+                            style = typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary
                         )
-                        if (theme.backgroundImageUri != null) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(shapes.chip)
-                                    .background(colors.primary.copy(alpha = 0.2f))
-                                    .border(1.dp, colors.primary, shapes.chip)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "Active",
-                                    style = typography.bodySmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-                                    color = colors.primary
-                                )
-                            }
-                        }
+                        NebulaSecondaryButton(
+                            text = stringResource(R.string.appearance_save_theme),
+                            leadingIcon = Icons.Rounded.BookmarkAdd,
+                            onClick = { showSaveThemeDialog = true }
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(spacing.sm))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
-                    ) {
-                        Button(
-                            onClick = { photoPickerLauncher.launch("image/*") },
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                            shape = shapes.button,
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                        ) {
+                    if (savedThemes.isEmpty()) {
+                        NebulaSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = stringResource(R.string.wallpaper_apply_home),
+                                text = stringResource(R.string.appearance_no_saved_themes),
                                 style = typography.bodySmall,
-                                color = colors.textPrimary,
-                                maxLines = 1
+                                color = colors.textMuted
                             )
                         }
-                        Button(
-                            onClick = {
-                                urlInputText = theme.backgroundImageUri ?: ""
-                                showUrlDialog = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                            shape = shapes.button,
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.wallpaper_apply_lock),
-                                style = typography.bodySmall,
-                                color = colors.textPrimary,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    if (theme.backgroundImageUri != null) {
-                        Spacer(modifier = Modifier.height(spacing.sm))
-
-                        // Preview Thumbnail with Reset Action
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shapes.button)
-                                .background(colors.surfaceElevated)
-                                .border(1.dp, colors.borderSubtle, shapes.button)
-                                .padding(spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(shapes.chip)
-                            ) {
-                                AsyncImage(
-                                    model = theme.backgroundImageUri,
-                                    contentDescription = "Background Preview",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(spacing.xs))
-                            Text(
-                                text = theme.backgroundImageUri?.takeLast(28) ?: "",
-                                style = typography.bodySmall.copy(fontSize = 11.sp),
-                                color = colors.textMuted,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(spacing.xs))
-                            Button(
-                                onClick = { viewModel.clearInAppBackground() },
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.statusError.copy(alpha = 0.2f)),
-                                shape = shapes.button,
-                                modifier = Modifier.defaultMinSize(minHeight = 36.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.wallpaper_apply_both),
-                                    style = typography.bodySmall.copy(fontSize = 11.sp),
-                                    color = colors.statusError
-                                )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                            savedThemes.forEach { saved ->
+                                val isSel = activeTheme.presetId == saved.presetId
+                                NebulaSurfaceCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    selected = isSel,
+                                    onClick = { viewModel.applySavedTheme(saved) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(parseColor(saved.primaryColorHex, colors.primary))
+                                                .border(1.dp, colors.borderStrong, CircleShape)
+                                        )
+                                        Spacer(modifier = Modifier.width(spacing.sm))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = saved.name,
+                                                style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${saved.direction.name} · ${saved.mode.name}",
+                                                style = typography.labelSmall,
+                                                color = colors.textMuted
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.duplicateSavedTheme(saved) },
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.appearance_duplicate), tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(
+                                            onClick = { renamingTheme = saved },
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.appearance_rename), tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.deleteSavedTheme(saved.presetId) },
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.appearance_delete), tint = colors.statusError, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(spacing.sm))
-
-                        var localDimAlpha by remember(theme.backgroundDimAlpha) { mutableFloatStateOf(theme.backgroundDimAlpha) }
-                        var localBlurRadius by remember(theme.backgroundBlurRadius) { mutableFloatStateOf(theme.backgroundBlurRadius.toFloat()) }
-
-                        // Dimming Slider
-                        Text(
-                            text = "${stringResource(R.string.wallpaper_dim_label)}: ${(localDimAlpha * 100).toInt()}%",
-                            style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = colors.textPrimary
-                        )
-                        Slider(
-                            value = localDimAlpha,
-                            onValueChange = { localDimAlpha = it },
-                            onValueChangeFinished = { viewModel.setBackgroundDim(localDimAlpha) },
-                            valueRange = 0.15f..0.90f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = colors.primary,
-                                activeTrackColor = colors.primary,
-                                inactiveTrackColor = colors.surfaceElevated
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.height(spacing.xs))
-
-                        // Blur Slider
-                        Text(
-                            text = "${stringResource(R.string.wallpaper_blur_label)}: ${localBlurRadius.toInt()} dp",
-                            style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = colors.textPrimary
-                        )
-                        Slider(
-                            value = localBlurRadius,
-                            onValueChange = { localBlurRadius = it },
-                            onValueChangeFinished = { viewModel.setBackgroundBlur(localBlurRadius.toInt()) },
-                            valueRange = 0f..25f,
-                            steps = 25,
-                            colors = SliderDefaults.colors(
-                                thumbColor = colors.primary,
-                                activeTrackColor = colors.primary,
-                                inactiveTrackColor = colors.surfaceElevated
-                            )
-                        )
                     }
                 }
             }
         }
 
-        // Launcher Icon Variant
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = colors.surface),
-                shape = shapes.card,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, colors.borderSubtle, shapes.card)
-            ) {
-                Column(modifier = Modifier.padding(spacing.md)) {
-                    Text(
-                        text = stringResource(R.string.launcher_icon_title),
-                        style = typography.titleMedium,
-                        color = colors.textPrimary
+        // Section 2: Colors, Display Mode, Material You, Overrides, Contrast Guard
+        if (matchesSearch("color", "hex", "dark", "light", "amoled", "material you", "contrast", "цвет", "колір", "颜色", "farbe", "palett")) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    HubSectionHeader(
+                        icon = Icons.Rounded.Palette,
+                        title = stringResource(R.string.appearance_section_colors),
+                        sectionId = "COLORS",
+                        onResetSection = { viewModel.resetSection(it) }
                     )
-                    Spacer(modifier = Modifier.height(spacing.sm))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs)
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        IconChip("Default", modifier = Modifier.weight(1f)) { viewModel.switchLauncherIcon("Default") }
-                        IconChip("Crimson", modifier = Modifier.weight(1f)) { viewModel.switchLauncherIcon("Crimson") }
-                        IconChip("Violet", modifier = Modifier.weight(1f)) { viewModel.switchLauncherIcon("Violet") }
-                        IconChip("Mono", modifier = Modifier.weight(1f)) { viewModel.switchLauncherIcon("Monochrome") }
-                        IconChip("Stealth", modifier = Modifier.weight(1f)) { viewModel.switchLauncherIcon("Stealth") }
-                        IconChip("Notes", modifier = Modifier.weight(1f)) { viewModel.switchLauncherIcon("Notes") }
+                        listOf(
+                            ThemeMode.SYSTEM to stringResource(R.string.theme_mode_system),
+                            ThemeMode.DARK to stringResource(R.string.theme_mode_dark),
+                            ThemeMode.AMOLED to stringResource(R.string.theme_mode_amoled),
+                            ThemeMode.LIGHT to stringResource(R.string.theme_mode_light)
+                        ).forEach { (mode, label) ->
+                            NebulaFilterChip(
+                                text = label,
+                                isSelected = activeTheme.mode == mode,
+                                onClick = { viewModel.setThemeMode(mode) }
+                            )
+                        }
+                    }
+
+                    if (viewModel.supportsDynamicColor) {
+                        NebulaSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            HubToggleRow(
+                                title = stringResource(R.string.appearance_material_you),
+                                subtitle = stringResource(R.string.appearance_material_you_desc),
+                                checked = activeTheme.dynamicMaterialYou,
+                                onCheckedChange = { viewModel.setDynamicMaterialYou(it) }
+                            )
+                        }
+                    }
+
+                    NebulaColorPicker(
+                        primaryColorHex = activeTheme.primaryColorHex,
+                        accentColorHex = activeTheme.accentColorHex,
+                        recentColors = activeTheme.recentColors,
+                        favoriteColors = activeTheme.favoriteColors,
+                        extractedWallpaperColors = extractedWallpaperColors,
+                        onPrimaryColorChanged = { viewModel.setPrimaryColor(it) },
+                        onAccentColorChanged = { viewModel.setAccentColor(it) },
+                        onToggleFavorite = { viewModel.toggleFavoriteColor(it) },
+                        onOpenEyedropper = if (activeTheme.backgroundType == BackgroundType.USER_IMAGE && !activeTheme.backgroundImageUri.isNullOrBlank()) {
+                            { showEyedropper = true }
+                        } else null
+                    )
+
+                    if (isAdvanced) {
+                        var bgOverride by remember(activeTheme.backgroundOverrideHex) { mutableStateOf(activeTheme.backgroundOverrideHex) }
+                        var surfOverride by remember(activeTheme.surfaceOverrideHex) { mutableStateOf(activeTheme.surfaceOverrideHex) }
+                        var txtOverride by remember(activeTheme.textPrimaryOverrideHex) { mutableStateOf(activeTheme.textPrimaryOverrideHex) }
+
+                        NebulaSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                                Text(
+                                    text = stringResource(R.string.appearance_role_overrides),
+                                    style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.textPrimary
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = bgOverride,
+                                        onValueChange = { if (it.length <= 7) bgOverride = it.uppercase() },
+                                        label = { Text(stringResource(R.string.appearance_override_bg), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = surfOverride,
+                                        onValueChange = { if (it.length <= 7) surfOverride = it.uppercase() },
+                                        label = { Text(stringResource(R.string.appearance_override_surface), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = txtOverride,
+                                    onValueChange = { if (it.length <= 7) txtOverride = it.uppercase() },
+                                    label = { Text(stringResource(R.string.appearance_override_text), maxLines = 1) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NebulaPrimaryButton(
+                                        text = stringResource(R.string.appearance_apply_hex),
+                                        onClick = { viewModel.setColorRoleOverrides(bgOverride, surfOverride, txtOverride) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    NebulaOutlinedButton(
+                                        text = stringResource(R.string.appearance_clear_overrides),
+                                        onClick = {
+                                            bgOverride = ""
+                                            surfOverride = ""
+                                            txtOverride = ""
+                                            viewModel.clearColorRoleOverrides()
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-    }
 
-    if (showUrlDialog) {
-        AlertDialog(
-            onDismissRequest = { showUrlDialog = false },
-            title = {
-                Text(
-                    text = stringResource(R.string.wallpaper_dialog_title),
-                    style = typography.titleMedium,
-                    color = colors.textPrimary
-                )
-            },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = urlInputText,
-                        onValueChange = { urlInputText = it },
-                        label = { Text("URL") },
-                        placeholder = { Text(stringResource(R.string.wallpaper_dialog_hint)) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.primary,
-                            unfocusedBorderColor = colors.borderSubtle,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary
-                        ),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+        // Section 3: Wallpapers, Fit Mode, Opacity, Dim, Blur, Parallax, Palette Extraction
+        if (matchesSearch("wallpaper", "image", "blur", "dim", "parallax", "обои", "шпалери", "壁纸", "hintergrund")) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    HubSectionHeader(
+                        icon = Icons.Rounded.Image,
+                        title = stringResource(R.string.appearance_section_wallpaper),
+                        sectionId = "WALLPAPER",
+                        onResetSection = { viewModel.resetSection(it) }
                     )
-                    Spacer(modifier = Modifier.height(spacing.sm))
-                    Text(
-                        text = "Quick Presets",
-                        style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = colors.textMuted
-                    )
-                    Spacer(modifier = Modifier.height(spacing.xs))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
-                    ) {
-                        PresetUrlChip(
-                            name = "Neon Cyber",
-                            url = "https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=1080&q=80",
-                            onSelect = { urlInputText = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PresetUrlChip(
-                            name = "Deep Mesh",
-                            url = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1080&q=80",
-                            onSelect = { urlInputText = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val trimmed = urlInputText.trim()
-                        if (trimmed.isNotEmpty()) {
-                            viewModel.setInAppBackgroundImage(trimmed)
+                    NebulaSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                            ) {
+                                NebulaPrimaryButton(
+                                    text = stringResource(R.string.appearance_choose_wallpaper),
+                                    onClick = { wallpaperPickerLauncher.launch(arrayOf("image/*")) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (activeTheme.backgroundType == BackgroundType.USER_IMAGE) {
+                                    NebulaOutlinedButton(
+                                        text = stringResource(R.string.appearance_clear_wallpaper),
+                                        onClick = { viewModel.clearInAppBackground() },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            if (activeTheme.backgroundType == BackgroundType.USER_IMAGE) {
+                                NebulaSlider(
+                                    label = stringResource(R.string.appearance_wallpaper_dim, (activeTheme.backgroundDimAlpha * 100).roundToInt()),
+                                    valueText = "${(activeTheme.backgroundDimAlpha * 100).roundToInt()}%",
+                                    value = activeTheme.backgroundDimAlpha,
+                                    valueRange = 0.15f..0.95f,
+                                    onValueChange = { viewModel.setBackgroundDim(it) }
+                                )
+
+                                if (extractedWallpaperColors.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        NebulaSecondaryButton(
+                                            text = stringResource(R.string.appearance_wallpaper_extract_btn),
+                                            onClick = { viewModel.applyExtractedPaletteFromWallpaper() },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        NebulaOutlinedButton(
+                                            text = stringResource(R.string.appearance_eyedropper),
+                                            onClick = { showEyedropper = true },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                if (isAdvanced) {
+                                    Text(text = stringResource(R.string.appearance_wallpaper_fit), style = typography.bodySmall, color = colors.textMuted)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("CROP", "FIT", "FILL", "CENTER").forEach { fit ->
+                                            NebulaFilterChip(
+                                                text = fit.lowercase().replaceFirstChar { it.uppercase() },
+                                                isSelected = activeTheme.backgroundFitMode.equals(fit, true),
+                                                onClick = { viewModel.setWallpaperFitMode(fit) }
+                                            )
+                                        }
+                                    }
+                                    NebulaSlider(
+                                        label = stringResource(R.string.appearance_wallpaper_opacity, (activeTheme.backgroundOpacity * 100).roundToInt()),
+                                        valueText = "${(activeTheme.backgroundOpacity * 100).roundToInt()}%",
+                                        value = activeTheme.backgroundOpacity,
+                                        valueRange = 0.15f..1.0f,
+                                        onValueChange = { viewModel.setBackgroundOpacity(it) }
+                                    )
+                                    if (viewModel.supportsBlur) {
+                                        NebulaSlider(
+                                            label = stringResource(R.string.appearance_wallpaper_blur, activeTheme.backgroundBlurRadius),
+                                            valueText = "${activeTheme.backgroundBlurRadius}dp",
+                                            value = activeTheme.backgroundBlurRadius.toFloat(),
+                                            valueRange = 0f..25f,
+                                            onValueChange = { viewModel.setBackgroundBlur(it.roundToInt()) }
+                                        )
+                                    }
+                                    HubToggleRow(
+                                        title = stringResource(R.string.appearance_wallpaper_parallax),
+                                        checked = activeTheme.backgroundParallax && !activeTheme.liteUiMode,
+                                        enabled = !activeTheme.liteUiMode,
+                                        onCheckedChange = { viewModel.setBackgroundParallax(it) }
+                                    )
+                                    HubToggleRow(
+                                        title = stringResource(R.string.appearance_wallpaper_animated),
+                                        checked = activeTheme.backgroundAnimated && !activeTheme.liteUiMode,
+                                        enabled = !activeTheme.liteUiMode,
+                                        onCheckedChange = { viewModel.setBackgroundAnimated(it) }
+                                    )
+                                }
+                            }
                         }
-                        showUrlDialog = false
                     }
-                ) {
-                    Text(
-                        text = stringResource(R.string.wallpaper_dialog_apply),
-                        color = colors.primary,
-                        fontWeight = FontWeight.Bold
+                }
+            }
+        }
+
+        // Section 4 & 5: Surfaces & Shapes (+ per-component radii in Advanced)
+        if (matchesSearch("surface", "shape", "glass", "tonal", "pill", "corner", "border", "elevat", "панел", "углы", "формы", "材质", "圆角", "form", "radius")) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    HubSectionHeader(
+                        icon = Icons.Rounded.Layers,
+                        title = stringResource(R.string.appearance_section_shapes),
+                        sectionId = if (isAdvanced) "SURFACES" else "SHAPES",
+                        onResetSection = { viewModel.resetSection(it) }
+                    )
+                    NebulaSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            Text(text = stringResource(R.string.appearance_surface_style), style = typography.titleSmall, color = colors.textPrimary)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SurfaceStyle.entries.forEach { st ->
+                                    val lbl = when (st) {
+                                        SurfaceStyle.GLASS -> "Glass"
+                                        SurfaceStyle.TONAL -> "Tonal"
+                                        SurfaceStyle.SOLID -> "Solid"
+                                        SurfaceStyle.OUTLINED -> "Outlined"
+                                        SurfaceStyle.NEON_MINIMAL -> "Neon"
+                                    }
+                                    NebulaFilterChip(
+                                        text = lbl,
+                                        isSelected = activeTheme.surfaceStyle == st,
+                                        onClick = { viewModel.setSurfaceStyle(st) }
+                                    )
+                                }
+                            }
+
+                            Text(text = stringResource(R.string.appearance_corner_style), style = typography.titleSmall, color = colors.textPrimary)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    ButtonShape.PILL to stringResource(R.string.appearance_shape_pill),
+                                    ButtonShape.ROUNDED to stringResource(R.string.appearance_shape_rounded),
+                                    ButtonShape.SQUIRCLE to stringResource(R.string.appearance_shape_squircle),
+                                    ButtonShape.SHARP to stringResource(R.string.appearance_shape_sharp)
+                                ).forEach { (sh, lbl) ->
+                                    NebulaFilterChip(
+                                        text = lbl,
+                                        isSelected = activeTheme.buttonShape == sh,
+                                        onClick = { viewModel.setButtonShape(sh) }
+                                    )
+                                }
+                            }
+
+                            NebulaSlider(
+                                label = stringResource(R.string.appearance_corner_radius, activeTheme.cornerRadiusDp),
+                                valueText = "${activeTheme.cornerRadiusDp}dp",
+                                value = activeTheme.cornerRadiusDp.toFloat(),
+                                valueRange = 0f..32f,
+                                onValueChange = { viewModel.setCornerRadius(it.roundToInt()) }
+                            )
+
+                            if (isAdvanced) {
+                                val cardR = activeTheme.cardCornerRadiusDp ?: activeTheme.cornerRadiusDp
+                                val btnR = activeTheme.buttonCornerRadiusDp ?: activeTheme.cornerRadiusDp
+                                val chipR = activeTheme.chipCornerRadiusDp ?: (activeTheme.cornerRadiusDp / 2 + 2)
+
+                                NebulaSlider(
+                                    label = stringResource(R.string.appearance_corner_card, cardR),
+                                    valueText = "${cardR}dp",
+                                    value = cardR.toFloat(),
+                                    valueRange = 0f..32f,
+                                    onValueChange = { viewModel.setCardCornerOverride(it.roundToInt()) }
+                                )
+                                NebulaSlider(
+                                    label = stringResource(R.string.appearance_corner_button, btnR),
+                                    valueText = "${btnR}dp",
+                                    value = btnR.toFloat(),
+                                    valueRange = 0f..32f,
+                                    onValueChange = { viewModel.setButtonCornerOverride(it.roundToInt()) }
+                                )
+                                NebulaSlider(
+                                    label = stringResource(R.string.appearance_corner_chip, chipR),
+                                    valueText = "${chipR}dp",
+                                    value = chipR.toFloat(),
+                                    valueRange = 0f..32f,
+                                    onValueChange = { viewModel.setChipCornerOverride(it.roundToInt()) }
+                                )
+                                NebulaSlider(
+                                    label = stringResource(R.string.appearance_glass_alpha, (activeTheme.glassContainerAlpha * 100).roundToInt()),
+                                    valueText = "${(activeTheme.glassContainerAlpha * 100).roundToInt()}%",
+                                    value = activeTheme.glassContainerAlpha,
+                                    valueRange = 0.60f..1.0f,
+                                    onValueChange = { viewModel.setGlassAlpha(it) }
+                                )
+                                NebulaSlider(
+                                    label = stringResource(R.string.appearance_border_width, activeTheme.cardBorderWidthDp),
+                                    valueText = "${String.format("%.1f", activeTheme.cardBorderWidthDp)}dp",
+                                    value = activeTheme.cardBorderWidthDp,
+                                    valueRange = 0f..3f,
+                                    onValueChange = { viewModel.setCardBorderWidth(it) }
+                                )
+                                NebulaSlider(
+                                    label = stringResource(R.string.appearance_card_elevation, activeTheme.cardElevationDp),
+                                    valueText = "${activeTheme.cardElevationDp}dp",
+                                    value = activeTheme.cardElevationDp.toFloat(),
+                                    valueRange = 0f..16f,
+                                    onValueChange = { viewModel.setCardElevation(it.roundToInt()) }
+                                )
+                                HubToggleRow(
+                                    title = stringResource(R.string.appearance_neon_borders),
+                                    checked = activeTheme.neonBordersEnabled,
+                                    onCheckedChange = { viewModel.toggleNeonBorders() }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 6: Connect Control (shown in Basic with style selector, full controls in Advanced)
+        if (matchesSearch("connect", "orb", "hero", "glow", "ring", "haptic", "подключ", "кнопк", "连接", "verbind")) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    HubSectionHeader(
+                        icon = Icons.Rounded.RadioButtonChecked,
+                        title = stringResource(R.string.appearance_section_controls),
+                        sectionId = "CONNECT",
+                        onResetSection = { viewModel.resetSection(it) }
+                    )
+                    ConnectControlAdvancedCard(
+                        activeTheme = activeTheme,
+                        viewModel = viewModel,
+                        isAdvanced = isAdvanced || searchQuery.isNotBlank()
                     )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUrlDialog = false }) {
-                    Text(
-                        text = stringResource(R.string.settings_close),
-                        color = colors.textSecondary
+            }
+        }
+
+        // Advanced Sections 7..12 (Home Layout, Navigation, Server List, Typography, Motion, Icons & Launcher)
+        if (isAdvanced || searchQuery.isNotBlank()) {
+            val showLayout = matchesSearch("home", "layout", "module", "dashboard", "minimal", "макет", "блок", "首页", "startseite")
+            val showNav = matchesSearch("nav", "tab", "bottom", "pill", "indicator", "навигац", "вклад", "导航", "navigation")
+            val showServerList = matchesSearch("server", "ping", "protocol", "flag", "density", "сервер", "пинг", "服务器", "server")
+            if (showLayout || showNav || showServerList) {
+                item {
+                    HomeAndNavigationAdvancedSection(
+                        activeTheme = activeTheme,
+                        viewModel = viewModel,
+                        showLayout = showLayout,
+                        showNav = showNav,
+                        showServerList = showServerList
                     )
                 }
-            },
-            containerColor = colors.surface,
-            shape = shapes.card
-        )
+            }
+
+            val showTypo = matchesSearch("font", "typo", "inter", "mono", "scale", "weight", "letter", "line", "шрифт", "масштаб", "字体", "schrift")
+            val showMotion = matchesSearch("motion", "anim", "lite", "haptic", "анимац", "вибрац", "动画", "bewegung")
+            val showIcons = matchesSearch("icon", "launcher", "alias", "stealth", "notes", "иконк", "значок", "图标", "symbol")
+            if (showTypo || showMotion || showIcons) {
+                item {
+                    TypographyMotionIconsSection(
+                        activeTheme = activeTheme,
+                        viewModel = viewModel,
+                        onPickCustomFont = { fontPickerLauncher.launch(arrayOf("*/*")) },
+                        showTypography = showTypo,
+                        showMotion = showMotion,
+                        showIcons = showIcons
+                    )
+                }
+            }
+        }
+
+        // Section 13: Theme Packs (Export, Import Preview, Reset All)
+        if (matchesSearch("export", "import", "pack", "nebulatheme", "reset", "экспорт", "импорт", "сброс", "导出", "导入", "zurück")) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    HubSectionHeader(
+                        icon = Icons.Rounded.RoundedCorner,
+                        title = stringResource(R.string.appearance_section_pack)
+                    )
+                    NebulaSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            if (activeTheme.backgroundType == BackgroundType.USER_IMAGE) {
+                                HubToggleRow(
+                                    title = stringResource(R.string.appearance_export_with_wp),
+                                    checked = exportWithWallpaper,
+                                    onCheckedChange = { exportWithWallpaper = it }
+                                )
+                            }
+                            NebulaPrimaryButton(
+                                text = stringResource(R.string.appearance_export_theme),
+                                leadingIcon = Icons.Rounded.Share,
+                                onClick = {
+                                    scope.launch {
+                                        val res = viewModel.exportTheme(includeWallpaper = exportWithWallpaper)
+                                        res.onSuccess { file ->
+                                            val uri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                file
+                                            )
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/json"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "Share .nebulatheme"))
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, err.message ?: "Export error", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            NebulaSecondaryButton(
+                                text = stringResource(R.string.appearance_import_theme),
+                                leadingIcon = Icons.Rounded.FileUpload,
+                                onClick = { themeImportLauncher.launch(arrayOf("*/*")) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            NebulaDangerButton(
+                                text = stringResource(R.string.appearance_reset_all),
+                                onClick = { showResetDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(spacing.xxl)) }
     }
 }
 
 @Composable
-private fun PresetCard(
-    title: String,
-    color: Color,
+private fun PresetTileCard(
+    preset: ThemeConfig,
     isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     val colors = NebulaTheme.colors
     val shapes = NebulaTheme.shapes
     val typography = NebulaTheme.typography
 
-    Card(
-        onClick = onClick,
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) color.copy(alpha = 0.2f) else colors.surface
-        ),
-        shape = shapes.card,
-        modifier = modifier
+    val pPrimary = parseColor(preset.primaryColorHex, colors.primary)
+    val pAccent = parseColor(preset.accentColorHex, colors.accent)
+    val pBg = parseColor(preset.backgroundColorHex, colors.background)
+    val pSurf = parseColor(preset.surfaceColorHex, colors.surface)
+
+    Column(
+        modifier = Modifier
+            .width(126.dp)
+            .clip(shapes.card)
+            .background(if (isSelected) colors.primaryContainer else colors.surface)
             .border(
                 width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) color else colors.borderSubtle,
+                color = if (isSelected) colors.primary else colors.borderSubtle,
                 shape = shapes.card
             )
-            .defaultMinSize(minHeight = 48.dp)
+            .clickable { onClick() }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(shapes.chip)
-                    .background(color)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = title,
-                style = typography.bodySmall.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
-                color = colors.textPrimary,
-                maxLines = 1
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
+                listOf(pBg, pSurf, pPrimary, pAccent).forEach { c ->
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(c)
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    )
+                }
+            }
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Selected",
+                    tint = colors.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
-    }
-}
 
-@Composable
-private fun ThemeModeChip(
-    title: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = NebulaTheme.colors
-    val shapes = NebulaTheme.shapes
-    val typography = NebulaTheme.typography
-
-    Box(
-        modifier = modifier
-            .clip(shapes.button)
-            .background(if (isSelected) colors.primary else colors.surfaceElevated)
-            .border(1.dp, if (isSelected) colors.primary else colors.borderSubtle, shapes.button)
-            .clickable { onClick() }
-            .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
         Text(
-            text = title,
-            style = typography.bodySmall.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium),
-            color = if (isSelected) colors.onPrimary else colors.textPrimary,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun ShapeChip(
-    title: String,
-    isSelected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val colors = NebulaTheme.colors
-    val shapes = NebulaTheme.shapes
-    val typography = NebulaTheme.typography
-
-    Box(
-        modifier = modifier
-            .clip(shapes.button)
-            .background(if (isSelected) colors.primary else colors.surfaceElevated)
-            .border(1.dp, if (isSelected) colors.primary else colors.borderSubtle, shapes.button)
-            .clickable { onClick() }
-            .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = title,
-            style = typography.bodySmall.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp),
-            color = if (isSelected) colors.onPrimary else colors.textPrimary,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun IconChip(
-    title: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val colors = NebulaTheme.colors
-    val shapes = NebulaTheme.shapes
-    val typography = NebulaTheme.typography
-
-    Box(
-        modifier = modifier
-            .clip(shapes.chip)
-            .background(colors.surfaceElevated)
-            .border(1.dp, colors.borderSubtle, shapes.chip)
-            .clickable { onClick() }
-            .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = title,
-            style = typography.bodySmall.copy(fontSize = 11.sp),
-            color = colors.textPrimary,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun PresetUrlChip(
-    name: String,
-    url: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = NebulaTheme.colors
-    val shapes = NebulaTheme.shapes
-    val typography = NebulaTheme.typography
-
-    Box(
-        modifier = modifier
-            .clip(shapes.chip)
-            .background(colors.surfaceElevated)
-            .border(1.dp, colors.borderSubtle, shapes.chip)
-            .clickable { onSelect(url) }
-            .defaultMinSize(minHeight = 40.dp)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = name,
-            style = typography.bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-            color = colors.textPrimary,
-            maxLines = 1
+            text = preset.name,
+            style = typography.labelMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold),
+            color = if (isSelected) colors.onPrimaryContainer else colors.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

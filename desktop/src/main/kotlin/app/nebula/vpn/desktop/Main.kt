@@ -1,5 +1,7 @@
 package app.nebula.vpn.desktop
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -8,9 +10,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
+import app.nebula.vpn.desktop.hotkey.GlobalHotkeyManager
 import app.nebula.vpn.desktop.state.DesktopAppState
 import app.nebula.vpn.desktop.tray.DesktopTray
 import app.nebula.vpn.desktop.ui.DesktopApp
+import app.nebula.vpn.desktop.ui.components.MiniModeWidget
 import kotlinx.coroutines.runBlocking
 import java.awt.Dimension
 import java.io.File
@@ -32,8 +36,7 @@ fun main(args: Array<String>) {
         }
     } catch (_: Exception) {}
 
-    var isMinimizedStartup = args.contains("--minimized")
-
+    val isMinimizedStartup = args.contains("--minimized")
     val appState = DesktopAppState()
 
     // 1. Single Instance Guard
@@ -56,13 +59,12 @@ fun main(args: Array<String>) {
     }, "Nebula-ShutdownHook"))
 
     // 3. Check for deep link argument
-    val deepLinkArg = args.firstOrNull {
-        it.startsWith("vless://", ignoreCase = true) ||
-        it.startsWith("vmess://", ignoreCase = true) ||
-        it.startsWith("trojan://", ignoreCase = true) ||
-        it.startsWith("ss://", ignoreCase = true) ||
-        it.startsWith("hysteria2://", ignoreCase = true) ||
-        it.startsWith("tuic://", ignoreCase = true)
+    val supportedSchemes = listOf(
+        "vless://", "vmess://", "trojan://", "ss://",
+        "hysteria2://", "hy2://", "tuic://", "wireguard://", "wg://", "socks5://", "socks://"
+    )
+    val deepLinkArg = args.firstOrNull { arg ->
+        supportedSchemes.any { arg.startsWith(it, ignoreCase = true) }
     }
     if (deepLinkArg != null) {
         appState.importLinkOrSubscription(deepLinkArg) { _, _ -> }
@@ -70,11 +72,39 @@ fun main(args: Array<String>) {
 
     application {
         var isVisible by remember { mutableStateOf(!isMinimizedStartup) }
-        val windowState = remember { WindowState(width = 980.dp, height = 640.dp) }
+        val mainWindowState = remember { WindowState(width = 1100.dp, height = 720.dp) }
+        val miniWindowState = remember { WindowState(width = 340.dp, height = 186.dp) }
 
         restoreWindowTrigger = {
             isVisible = true
-            windowState.isMinimized = false
+            mainWindowState.isMinimized = false
+            miniWindowState.isMinimized = false
+        }
+
+        // Global Windows Hotkeys: Ctrl+Shift+V (Toggle VPN), Ctrl+Shift+N (Show/Hide Window)
+        val hotkeyManager = remember {
+            GlobalHotkeyManager(
+                onToggleConnect = { appState.toggleConnect() },
+                onToggleWindow = {
+                    isVisible = !isVisible
+                    if (isVisible) {
+                        mainWindowState.isMinimized = false
+                        miniWindowState.isMinimized = false
+                    }
+                }
+            )
+        }
+
+        LaunchedEffect(appState.globalHotkeysEnabled) {
+            if (appState.globalHotkeysEnabled) {
+                hotkeyManager.start()
+            } else {
+                hotkeyManager.stop()
+            }
+        }
+
+        DisposableEffect(Unit) {
+            onDispose { hotkeyManager.stop() }
         }
 
         // System Tray Integration
@@ -83,9 +113,17 @@ fun main(args: Array<String>) {
             isVisible = isVisible,
             onToggleWindow = {
                 isVisible = !isVisible
-                if (isVisible) windowState.isMinimized = false
+                if (isVisible) {
+                    mainWindowState.isMinimized = false
+                    miniWindowState.isMinimized = false
+                }
+            },
+            onToggleMiniMode = {
+                appState.isMiniMode = !appState.isMiniMode
+                isVisible = true
             },
             onExit = {
+                hotkeyManager.stop()
                 runBlocking {
                     appState.controller.stop()
                 }
@@ -94,26 +132,49 @@ fun main(args: Array<String>) {
             }
         )
 
-        // Main Desktop Window
+        // Main Window OR Compact Mini-Mode HUD Window
         if (isVisible) {
-            Window(
-                onCloseRequest = {
-                    if (appState.closeToTray) {
-                        isVisible = false
-                    } else {
-                        runBlocking {
-                            appState.controller.stop()
+            if (appState.isMiniMode) {
+                Window(
+                    onCloseRequest = {
+                        if (appState.closeToTray) {
+                            isVisible = false
+                        } else {
+                            hotkeyManager.stop()
+                            runBlocking { appState.controller.stop() }
+                            singleInstanceGuard.release()
+                            exitApplication()
                         }
-                        singleInstanceGuard.release()
-                        exitApplication()
-                    }
-                },
-                state = windowState,
-                title = "Nebula VPN",
-                resizable = true
-            ) {
-                window.minimumSize = Dimension(900, 600)
-                DesktopApp(appState)
+                    },
+                    state = miniWindowState,
+                    title = "Nebula Mini",
+                    resizable = false,
+                    alwaysOnTop = true
+                ) {
+                    MiniModeWidget(
+                        state = appState,
+                        onExpand = { appState.isMiniMode = false }
+                    )
+                }
+            } else {
+                Window(
+                    onCloseRequest = {
+                        if (appState.closeToTray) {
+                            isVisible = false
+                        } else {
+                            hotkeyManager.stop()
+                            runBlocking { appState.controller.stop() }
+                            singleInstanceGuard.release()
+                            exitApplication()
+                        }
+                    },
+                    state = mainWindowState,
+                    title = "Nebula VPN 2.0.0",
+                    alwaysOnTop = appState.isAlwaysOnTop
+                ) {
+                    window.minimumSize = Dimension(920, 620)
+                    DesktopApp(appState)
+                }
             }
         }
     }

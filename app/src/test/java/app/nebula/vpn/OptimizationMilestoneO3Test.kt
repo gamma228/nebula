@@ -4,17 +4,12 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
-import app.nebula.vpn.core.engine.EngineCapabilities
-import app.nebula.vpn.core.engine.EngineStatus
-import app.nebula.vpn.core.engine.EngineType
-import app.nebula.vpn.core.engine.SingBoxEngine
-import app.nebula.vpn.core.engine.TorEngine
-import app.nebula.vpn.core.engine.TunnelEngineRegistry
-import app.nebula.vpn.core.engine.TunnelStartRequest
+import app.nebula.vpn.core.builder.AutoSelectMode
 import app.nebula.vpn.core.model.AppRoutingMode
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.TrafficStats
 import app.nebula.vpn.core.parser.SplitTunnelApplier
+import app.nebula.vpn.core.proxy.ActiveTunnelRegistry
 import app.nebula.vpn.core.proxy.LibboxCore
 import app.nebula.vpn.core.proxy.ProxyCore
 import app.nebula.vpn.core.proxy.TunProvider
@@ -29,6 +24,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,37 +61,28 @@ class OptimizationMilestoneO3Test {
     }
 
     @Test
-    fun `testRapidEngineSwitch200CyclesWithoutDeadlock`() = runTest(UnconfinedTestDispatcher()) {
-        val settingsRepository: SettingsRepository = mockk(relaxed = true)
-        val proxyCore: ProxyCore = mockk(relaxed = true)
-        val tunProvider: TunProvider = mockk(relaxed = true)
-        val torEngine: TorEngine = mockk(relaxed = true)
-
-        val coreStateFlow = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
-        val coreStatsFlow = MutableStateFlow(TrafficStats())
-        every { proxyCore.state } returns coreStateFlow
-        every { proxyCore.stats } returns coreStatsFlow
-
-        val activeEngineFlow = MutableStateFlow(EngineType.SING_BOX)
-        every { settingsRepository.activeEngine } returns activeEngineFlow
-        coEvery { settingsRepository.setActiveEngine(any()) } answers {
-            activeEngineFlow.value = firstArg()
-        }
-
-        val singBoxEngine = SingBoxEngine(proxyCore, backgroundScope).apply { this.tunProvider = tunProvider }
-        val registry = TunnelEngineRegistry(
-            singBoxEngine = singBoxEngine,
-            torEngine = torEngine,
-            settingsRepository = settingsRepository,
-            registryScope = backgroundScope
-        )
-
-        // Stress test: 200 rapid cycles of alternating between SING_BOX and TOR
+    fun `testActiveTunnelRegistry200StateTransitionsWithoutLeak`() = runTest(UnconfinedTestDispatcher()) {
+        val registry = ActiveTunnelRegistry()
         for (i in 1..200) {
-            val targetType = if (i % 2 == 0) EngineType.SING_BOX else EngineType.TOR
-            activeEngineFlow.value = targetType
-            advanceUntilIdle()
-            assertEquals("Engine at cycle $i must match target", targetType, registry.activeEngineType.value)
+            if (i % 2 == 1) {
+                registry.setActive(
+                    profileId = "node-$i",
+                    mixedPort = 2080,
+                    clashPort = 19090,
+                    clashSecret = "sec-$i",
+                    autoSelectMode = AutoSelectMode.URL_TEST
+                )
+                assertTrue(registry.isVpnActive)
+                assertEquals("node-$i", registry.activeProfileId)
+                assertEquals(19090, registry.clashApiPort)
+                assertEquals("sec-$i", registry.clashApiSecret)
+            } else {
+                registry.clear()
+                assertFalse(registry.isVpnActive)
+                assertEquals(null, registry.activeProfileId)
+                assertEquals(null, registry.clashApiPort)
+                assertEquals(null, registry.clashApiSecret)
+            }
         }
     }
 }

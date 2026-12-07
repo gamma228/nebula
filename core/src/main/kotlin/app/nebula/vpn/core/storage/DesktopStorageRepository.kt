@@ -26,14 +26,38 @@ data class VersionedRulesFile(
 )
 
 @Serializable
-data class DesktopSettings(
+data class DesktopSubscription(
+    val id: String,
+    val name: String,
+    val url: String,
+    val uploadBytes: Long = 0,
+    val downloadBytes: Long = 0,
+    val totalBytes: Long = 0,
+    val expireEpochSeconds: Long = 0,
+    val lastUpdatedEpochMs: Long = 0,
+    val nodeCount: Int = 0
+)
+
+@Serializable
+data class VersionedSubscriptionsFile(
     val schemaVersion: Int = 1,
+    val subscriptions: List<DesktopSubscription> = emptyList()
+)
+
+@Serializable
+data class DesktopSettings(
+    val schemaVersion: Int = 3,
     val languageCode: String = "ru",
+    val themeMode: String = "DARK", // "DARK", "AMOLED", "LIGHT", "SYSTEM"
+    val surfaceStyle: String = "GLASS", // "SOLID", "GLASS", "OUTLINED"
     val activeThemeId: String = "emerald_cyber",
     val customAccentHex: String = "#00D084",
     val backgroundImagePath: String? = null,
-    val backgroundDimAlpha: Float = 0.35f,
+    val backgroundDimAlpha: Float = 0.45f,
+    val alwaysOnTop: Boolean = false,
     val mode: String = "SYSTEM_PROXY", // "TUN" or "SYSTEM_PROXY"
+    val autoSelectMode: String = "SINGLE", // "SINGLE", "URL_TEST", "FALLBACK"
+    val probeMethod: String = "TCP_HANDSHAKE", // "TCP_HANDSHAKE", "TLS_HANDSHAKE", "HTTP_GET"
     val autoConnectOnLaunch: Boolean = false,
     val startMinimized: Boolean = false,
     val closeToTray: Boolean = true,
@@ -47,7 +71,12 @@ data class DesktopSettings(
     val disableIpv6: Boolean = true,
     val killSwitchEnabled: Boolean = false,
     val tunMtu: Int = 1400,
-    val mixedInboundPort: Int = 2080
+    val mixedInboundPort: Int = 2080,
+    val clashApiPort: Int = 9090,
+    val globalHotkeysEnabled: Boolean = true,
+    val lanSharingEnabled: Boolean = false,
+    val lanSharingPort: Int = 2081,
+    val lanSharingPassword: String = ""
 )
 
 class DesktopStorageRepository(
@@ -67,6 +96,7 @@ class DesktopStorageRepository(
     private val profilesFile = File(baseDir, "profiles.json")
     private val rulesFile = File(baseDir, "rules.json")
     private val settingsFile = File(baseDir, "settings.json")
+    private val subscriptionsFile = File(baseDir, "subscriptions.json")
 
     init {
         if (!baseDir.exists()) {
@@ -171,11 +201,71 @@ class DesktopStorageRepository(
         }
     }
 
+    suspend fun getAllSubscriptions(): List<DesktopSubscription> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (!subscriptionsFile.exists()) return@withLock emptyList()
+            try {
+                json.decodeFromString<VersionedSubscriptionsFile>(subscriptionsFile.readText()).subscriptions
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    suspend fun saveSubscription(sub: DesktopSubscription): Unit = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = if (subscriptionsFile.exists()) {
+                try {
+                    json.decodeFromString<VersionedSubscriptionsFile>(subscriptionsFile.readText()).subscriptions.toMutableList()
+                } catch (_: Exception) {
+                    mutableListOf()
+                }
+            } else {
+                mutableListOf()
+            }
+            val idx = current.indexOfFirst { it.id == sub.id }
+            if (idx >= 0) current[idx] = sub else current.add(sub)
+            subscriptionsFile.writeText(json.encodeToString(VersionedSubscriptionsFile(subscriptions = current)))
+        }
+    }
+
+    suspend fun deleteSubscription(id: String): Unit = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = if (subscriptionsFile.exists()) {
+                try {
+                    json.decodeFromString<VersionedSubscriptionsFile>(subscriptionsFile.readText()).subscriptions
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+            subscriptionsFile.writeText(
+                json.encodeToString(VersionedSubscriptionsFile(subscriptions = current.filter { it.id != id }))
+            )
+            val remainingProfiles = readProfilesLocked().filter { it.subscriptionId != id }
+            writeProfilesLocked(remainingProfiles)
+        }
+    }
+
+    suspend fun replaceProfilesForSubscription(subscriptionId: String, newProfiles: List<ProxyProfile>): Unit = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val kept = readProfilesLocked().filter { it.subscriptionId != subscriptionId }
+            val tagged = newProfiles.map { it.copy(subscriptionId = subscriptionId) }
+            writeProfilesLocked(kept + tagged)
+        }
+    }
+
     suspend fun getSettings(): DesktopSettings = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (!settingsFile.exists()) return@withLock DesktopSettings()
             try {
-                json.decodeFromString<DesktopSettings>(settingsFile.readText())
+                val parsed = json.decodeFromString<DesktopSettings>(settingsFile.readText())
+                parsed.copy(
+                    lanSharingPassword = if (parsed.lanSharingPassword.isNotBlank()) {
+                        cipher.decrypt(parsed.lanSharingPassword)
+                    } else ""
+                )
             } catch (e: Exception) {
                 DesktopSettings()
             }
@@ -186,7 +276,12 @@ class DesktopStorageRepository(
         mutex.withLock {
             val current = if (settingsFile.exists()) {
                 try {
-                    json.decodeFromString<DesktopSettings>(settingsFile.readText())
+                    val parsed = json.decodeFromString<DesktopSettings>(settingsFile.readText())
+                    parsed.copy(
+                        lanSharingPassword = if (parsed.lanSharingPassword.isNotBlank()) {
+                            cipher.decrypt(parsed.lanSharingPassword)
+                        } else ""
+                    )
                 } catch (e: Exception) {
                     DesktopSettings()
                 }
@@ -194,7 +289,12 @@ class DesktopStorageRepository(
                 DesktopSettings()
             }
             val updated = transform(current)
-            settingsFile.writeText(json.encodeToString(updated))
+            val toPersist = updated.copy(
+                lanSharingPassword = if (updated.lanSharingPassword.isNotBlank()) {
+                    cipher.encrypt(updated.lanSharingPassword)
+                } else ""
+            )
+            settingsFile.writeText(json.encodeToString(toPersist))
             updated
         }
     }
@@ -207,8 +307,12 @@ class DesktopStorageRepository(
             data.profiles.map { p ->
                 p.copy(
                     authSecret = cipher.decrypt(p.authSecret),
+                    obfsPassword = cipher.decrypt(p.obfsPassword),
                     tls = p.tls.copy(
                         realityPublicKey = cipher.decrypt(p.tls.realityPublicKey)
+                    ),
+                    wireGuard = p.wireGuard.copy(
+                        preSharedKey = cipher.decrypt(p.wireGuard.preSharedKey)
                     )
                 )
             }
@@ -221,8 +325,12 @@ class DesktopStorageRepository(
         val encryptedProfiles = profiles.map { p ->
             p.copy(
                 authSecret = cipher.encrypt(p.authSecret),
+                obfsPassword = cipher.encrypt(p.obfsPassword),
                 tls = p.tls.copy(
                     realityPublicKey = cipher.encrypt(p.tls.realityPublicKey)
+                ),
+                wireGuard = p.wireGuard.copy(
+                    preSharedKey = cipher.encrypt(p.wireGuard.preSharedKey)
                 )
             )
         }

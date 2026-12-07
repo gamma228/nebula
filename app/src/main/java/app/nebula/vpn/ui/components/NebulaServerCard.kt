@@ -4,37 +4,32 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -43,10 +38,20 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.nebula.vpn.core.model.SurfaceStyle
+import app.nebula.vpn.ui.theme.LocalReduceMotion
+import app.nebula.vpn.ui.theme.LocalThemeConfig
+import app.nebula.vpn.ui.theme.NebulaIconRole
 import app.nebula.vpn.ui.theme.NebulaTheme
+import app.nebula.vpn.ui.theme.nebulaTween
 
+/**
+ * Redesigned Server Row (R2.4): Two-tier hierarchy eliminating R1 title truncation while preserving
+ * all metadata (flag, name, protocol, optional subscription label, security badges, latency, actions).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NebulaServerCard(
     name: String,
@@ -60,18 +65,23 @@ fun NebulaServerCard(
     onMenuClick: () -> Unit,
     modifier: Modifier = Modifier,
     countryCode: String? = null,
+    subscriptionName: String? = null,
     onPingClick: (() -> Unit)? = null,
     isInsecure: Boolean = false,
     hasTls: Boolean = true
 ) {
+    val themeConfig = LocalThemeConfig.current
+    val listDetails = themeConfig.serverListDetails
     val haptic = LocalHapticFeedback.current
     val colors = NebulaTheme.colors
     val shapes = NebulaTheme.shapes
     val spacing = NebulaTheme.spacing
     val typography = NebulaTheme.typography
+    val icons = NebulaTheme.icons
+    val motion = NebulaTheme.motion
+    val reduceMotion = LocalReduceMotion.current
 
     val effectiveCountryCode = countryCode ?: detectCountryCode(name)
-
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
@@ -81,226 +91,289 @@ fun NebulaServerCard(
             isFocused -> colors.accent
             else -> colors.borderSubtle
         },
+        animationSpec = nebulaTween(motion.durationSelection, reduceMotion),
         label = "ServerCardBorder"
     )
 
-    val backgroundColor by animateColorAsState(
-        targetValue = if (isSelected) colors.surfaceElevated else colors.surface,
-        label = "ServerCardBackground"
-    )
-
     val pingColor = when {
-        pingMs == null || pingMs <= 0 -> colors.textMuted
-        pingMs < 100 -> colors.statusOk
-        pingMs < 300 -> colors.statusWarning
+        !listDetails.latencyColorCoding -> colors.textSecondary
+        pingMs == null -> colors.textMuted
+        pingMs < 0 -> colors.statusError
+        pingMs < 150 -> colors.statusOk
+        pingMs < 400 -> colors.statusWarning
         else -> colors.statusError
     }
 
     val pingText = when {
         isTesting -> "..."
-        pingMs == null || pingMs <= 0 -> "–"
-        pingMs >= 9999 -> "Timeout"
-        else -> "${pingMs}ms"
+        pingMs == null -> "--"
+        pingMs < 0 -> "Err"
+        else -> "${pingMs} ms"
     }
 
-    val accessibilityDesc = "$name, $protocol server. " +
-            (if (isSelected) "Active. " else "") +
-            "Latency: $pingText."
+    val latencyCategory = when {
+        pingMs == null || pingMs < 0 -> ""
+        pingMs < 150 -> "Latency: ${pingMs}ms."
+        pingMs < 400 -> "Latency: ${pingMs}ms."
+        else -> "High latency: ${pingMs}ms."
+    }
+    val subStatusText = buildString {
+        append("$name, $protocol server.")
+        if (!subscriptionName.isNullOrBlank()) append(" Subscription: $subscriptionName.")
+        if (isSelected) append(" Active.")
+        if (latencyCategory.isNotEmpty()) append(" $latencyCategory")
+    }
 
-    Row(
+    NebulaSurfaceCard(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .clip(shapes.card)
-            .background(backgroundColor)
-            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, shapes.card)
-            .semantics {
-                role = Role.RadioButton
-                contentDescription = accessibilityDesc
-            }
-            .focusable(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource, indication = null) {
+            .defaultMinSize(minHeight = spacing.serverCardMinHeight)
+            .semantics(mergeDescendants = false) {
+                role = Role.Button
+                contentDescription = subStatusText
+            },
+        shape = shapes.card,
+        selected = isSelected,
+        accentHighlight = borderColor,
+        contentPaddingHorizontal = spacing.cardPaddingHorizontal,
+        contentPaddingVertical = spacing.sm,
+        onClick = {
+            if (themeConfig.hapticFeedbackEnabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onSelect()
             }
-            .padding(horizontal = spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            onSelect()
+        }
     ) {
-        // Left side: Flag/Icon, Name, Protocol badge
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            // Country flag or node avatar
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(colors.surfaceElevated)
-                    .border(1.dp, colors.borderSubtle, CircleShape),
-                contentAlignment = Alignment.Center
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Tier 1: Flag + Full Server Title + 48dp Star & Menu Actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = getFlagEmoji(effectiveCountryCode),
-                    style = typography.titleSmall
-                )
-            }
-
-            Spacer(modifier = Modifier.width(spacing.sm))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Protocol badge
+                if (listDetails.showCountryFlag) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.primary.copy(alpha = 0.15f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.borderSubtle, CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
+                        if (listDetails.flagStyle.equals("CODE", ignoreCase = true) && effectiveCountryCode != null) {
+                            Text(
+                                text = effectiveCountryCode.uppercase(),
+                                style = typography.telemetryMono.copy(fontWeight = FontWeight.Bold),
+                                color = colors.textPrimary
+                            )
+                        } else {
+                            Text(
+                                text = getFlagEmoji(effectiveCountryCode),
+                                fontSize = 16.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(spacing.sm))
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isSelected) {
+                            Icon(
+                                imageVector = icons.resolve(NebulaIconRole.CHECK),
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                        }
                         Text(
-                            text = protocol.uppercase(),
-                            style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.primary
+                            text = name,
+                            style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    if (isInsecure) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.statusWarning.copy(alpha = 0.2f))
-                                .padding(horizontal = 5.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "NO CERT",
-                                style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.statusWarning
-                            )
-                        }
-                    } else if (!hasTls) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.statusError.copy(alpha = 0.2f))
-                                .padding(horizontal = 5.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "NO TLS",
-                                style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.statusError
-                            )
-                        }
-                    }
                 }
-            }
-        }
 
-        Spacer(modifier = Modifier.width(spacing.xs))
-
-        // Right side: Ping badge, Favorite, Menu
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Ping latency chip
-            Box(
-                modifier = Modifier
-                    .clip(shapes.chip)
-                    .background(pingColor.copy(alpha = 0.12f))
-                    .border(1.dp, pingColor.copy(alpha = 0.25f), shapes.chip)
-                    .clickable(enabled = onPingClick != null && !isTesting) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onPingClick?.invoke()
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isTesting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(12.dp),
-                        strokeWidth = 1.5.dp,
-                        color = colors.accent
-                    )
-                } else {
-                    Text(
-                        text = pingText,
-                        style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = pingColor
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(spacing.xs))
-
-            // Favorite button
-            IconButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onFavoriteToggle()
-                },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                // 48dp Favorite action button
+                NebulaIconButton(
+                    icon = icons.resolve(if (isFavorite) NebulaIconRole.STAR_ON else NebulaIconRole.STAR_OFF),
                     contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
                     tint = if (isFavorite) colors.statusWarning else colors.textMuted,
-                    modifier = Modifier.size(20.dp)
+                    onClick = {
+                        if (themeConfig.hapticFeedbackEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onFavoriteToggle()
+                    }
                 )
-            }
 
-            // Context menu
-            IconButton(
-                onClick = onMenuClick,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                // 48dp Server options action button
+                NebulaIconButton(
+                    icon = icons.resolve(NebulaIconRole.MORE),
                     contentDescription = "Server options",
                     tint = colors.textMuted,
-                    modifier = Modifier.size(20.dp)
+                    onClick = onMenuClick
                 )
             }
 
-            // Selected checkmark
-            if (isSelected) {
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "Active server",
-                    tint = colors.primary,
-                    modifier = Modifier.size(18.dp)
-                )
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Tier 2: Protocol + Security + Subscription badge (left) and Latency Pill (right)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (listDetails.showProtocol) {
+                        val useContrastPill = isSelected && colors.surfaceStyle == SurfaceStyle.TONAL
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(if (useContrastPill) colors.surface else colors.primaryContainer)
+                                .then(
+                                    if (useContrastPill) Modifier.border(1.dp, colors.borderSubtle, shapes.chip) else Modifier
+                                )
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = protocol.uppercase(),
+                                style = typography.telemetryMono.copy(fontWeight = FontWeight.Bold),
+                                color = if (useContrastPill) colors.textPrimary else colors.onPrimaryContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (listDetails.showSubscriptionName && !subscriptionName.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.surfaceElevated)
+                                .border(1.dp, colors.borderSubtle, shapes.chip)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = subscriptionName,
+                                style = typography.labelSmall,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (listDetails.showSecurityBadges) {
+                        if (isInsecure) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(shapes.chip)
+                                    .background(colors.statusWarningContainer)
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "NO CERT",
+                                    style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.statusWarning
+                                )
+                            }
+                        } else if (!hasTls) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(shapes.chip)
+                                    .background(colors.statusErrorContainer)
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "NO TLS",
+                                    style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.statusError
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (listDetails.showPing) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 56.dp, minHeight = 32.dp)
+                            .clip(shapes.chip)
+                            .background(pingColor.copy(alpha = if (colors.isDark) 0.14f else 0.10f))
+                            .border(1.dp, pingColor.copy(alpha = 0.30f), shapes.chip)
+                            .then(
+                                if (onPingClick != null && !isTesting) {
+                                    Modifier.clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = ripple(color = pingColor)
+                                    ) {
+                                        if (themeConfig.hapticFeedbackEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        onPingClick()
+                                    }
+                                } else Modifier
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isTesting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 1.6.dp,
+                                color = colors.accent
+                            )
+                        } else {
+                            Text(
+                                text = pingText,
+                                style = typography.telemetryMono.copy(fontWeight = FontWeight.SemiBold),
+                                color = pingColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+private val countryCodeRules: List<Pair<Regex, String>> = listOf(
+    Regex("""\b(герман\w*|germany|de|frankfurt|munich|berlin)\b""", RegexOption.IGNORE_CASE) to "DE",
+    Regex("""\b(нидерланд\w*|netherlands|nl|амстердам\w*|amsterdam)\b""", RegexOption.IGNORE_CASE) to "NL",
+    Regex("""\b(сша|usa|united states|us|new york|los angeles|miami|chicago)\b""", RegexOption.IGNORE_CASE) to "US",
+    Regex("""\b(росси\w*|russia|ru|москв\w*|moscow)\b""", RegexOption.IGNORE_CASE) to "RU",
+    Regex("""\b(финлянд\w*|finland|fi|helsinki)\b""", RegexOption.IGNORE_CASE) to "FI",
+    Regex("""\b(швеци\w*|sweden|se|stockholm)\b""", RegexOption.IGNORE_CASE) to "SE",
+    Regex("""\b(польш\w*|poland|pl|warsaw)\b""", RegexOption.IGNORE_CASE) to "PL",
+    Regex("""\b(латви\w*|latvia|lv|riga)\b""", RegexOption.IGNORE_CASE) to "LV",
+    Regex("""\b(турци\w*|turkey|tr|istanbul)\b""", RegexOption.IGNORE_CASE) to "TR",
+    Regex("""\b(казах\w*|kazakhstan|kz|almaty)\b""", RegexOption.IGNORE_CASE) to "KZ",
+    Regex("""\b(япон\w*|japan|jp|tokyo|osaka)\b""", RegexOption.IGNORE_CASE) to "JP",
+    Regex("""\b(сингапур\w*|singapore|sg)\b""", RegexOption.IGNORE_CASE) to "SG",
+    Regex("""\b(франци\w*|france|fr|paris)\b""", RegexOption.IGNORE_CASE) to "FR",
+    Regex("""\b(британ\w*|united kingdom|uk|gb|лондон\w*|london)\b""", RegexOption.IGNORE_CASE) to "GB",
+    Regex("""\b(швейцар\w*|switzerland|ch|zurich)\b""", RegexOption.IGNORE_CASE) to "CH",
+    Regex("""\b(канад\w*|canada|ca|toronto)\b""", RegexOption.IGNORE_CASE) to "CA",
+    Regex("""\b(австр\w*|australia|au|sydney)\b""", RegexOption.IGNORE_CASE) to "AU",
+    Regex("""\b(коре\w*|korea|kr|seoul)\b""", RegexOption.IGNORE_CASE) to "KR",
+    Regex("""\b(бразил\w*|brazil|br|sao paulo)\b""", RegexOption.IGNORE_CASE) to "BR",
+    Regex("""\b(инди\w*|india|in|mumbai)\b""", RegexOption.IGNORE_CASE) to "IN"
+)
+
 fun detectCountryCode(name: String): String? {
-    val lower = name.lowercase()
-    return when {
-        lower.contains("герман") || lower.contains("germany") || lower.contains(" de") || lower.contains("_de") || lower.contains(" frankfurt") -> "DE"
-        lower.contains("нидерланд") || lower.contains("netherlands") || lower.contains(" nl") || lower.contains("_nl") || lower.contains("амстердам") || lower.contains("amsterdam") -> "NL"
-        lower.contains("сша") || lower.contains("usa") || lower.contains("united states") || lower.contains(" us") || lower.contains("_us") -> "US"
-        lower.contains("росси") || lower.contains("russia") || lower.contains(" ru") || lower.contains("_ru") || lower.contains("москва") -> "RU"
-        lower.contains("финлянд") || lower.contains("finland") || lower.contains(" fi") || lower.contains("_fi") || lower.contains("helsinki") -> "FI"
-        lower.contains("швеци") || lower.contains("sweden") || lower.contains(" se") || lower.contains("_se") || lower.contains("stockholm") -> "SE"
-        lower.contains("латви") || lower.contains("latvia") || lower.contains(" lv") || lower.contains("_lv") || lower.contains("riga") -> "LV"
-        lower.contains("турци") || lower.contains("turkey") || lower.contains(" tr") || lower.contains("_tr") || lower.contains("istanbul") -> "TR"
-        lower.contains("казах") || lower.contains("kazakhstan") || lower.contains(" kz") || lower.contains("_kz") || lower.contains("almaty") -> "KZ"
-        lower.contains("япон") || lower.contains("japan") || lower.contains(" jp") || lower.contains("_jp") || lower.contains("tokyo") -> "JP"
-        lower.contains("сингапур") || lower.contains("singapore") || lower.contains(" sg") || lower.contains("_sg") -> "SG"
-        lower.contains("франци") || lower.contains("france") || lower.contains(" fr") || lower.contains("_fr") || lower.contains("paris") -> "FR"
-        lower.contains("британ") || lower.contains("uk") || lower.contains("gb") || lower.contains("лондон") || lower.contains("london") -> "GB"
-        else -> null
+    for ((regex, code) in countryCodeRules) {
+        if (regex.containsMatchIn(name)) return code
     }
+    return null
 }
 
 private fun getFlagEmoji(countryCode: String?): String {
@@ -308,23 +381,4 @@ private fun getFlagEmoji(countryCode: String?): String {
     val firstChar = Character.codePointAt(countryCode.uppercase(), 0) - 0x41 + 0x1F1E6
     val secondChar = Character.codePointAt(countryCode.uppercase(), 1) - 0x41 + 0x1F1E6
     return String(Character.toChars(firstChar)) + String(Character.toChars(secondChar))
-}
-
-@Preview(name = "Server Card Normal", showBackground = true, backgroundColor = 0xFF000000)
-@Composable
-fun PreviewNebulaServerCardNormal() {
-    NebulaTheme {
-        NebulaServerCard(
-            name = "US East Cloudflare Warp",
-            protocol = "VLESS",
-            pingMs = 45L,
-            isTesting = false,
-            isSelected = true,
-            isFavorite = true,
-            onSelect = {},
-            onFavoriteToggle = {},
-            onMenuClick = {},
-            countryCode = "US"
-        )
-    }
 }

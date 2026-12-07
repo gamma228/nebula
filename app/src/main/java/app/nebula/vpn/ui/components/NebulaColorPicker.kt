@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -16,11 +18,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Colorize
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,13 +44,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nebula.vpn.R
+import app.nebula.vpn.core.theme.ContrastGuard
 import app.nebula.vpn.ui.theme.NebulaTheme
+import app.nebula.vpn.ui.theme.parseColor
+import java.util.Locale
 import kotlin.math.abs
 
 data class HsvColor(val hue: Float, val saturation: Float, val value: Float)
@@ -128,13 +144,19 @@ val CURATED_SWATCHES = listOf(
     "#FFFFFF"  // Pure White
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NebulaColorPicker(
     primaryColorHex: String,
     accentColorHex: String,
     onPrimaryColorChanged: (String) -> Unit,
     onAccentColorChanged: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recentColors: List<String> = emptyList(),
+    favoriteColors: List<String> = emptyList(),
+    extractedWallpaperColors: List<String> = emptyList(),
+    onToggleFavorite: ((String) -> Unit)? = null,
+    onOpenEyedropper: (() -> Unit)? = null
 ) {
     val colors = NebulaTheme.colors
     val spacing = NebulaTheme.spacing
@@ -184,23 +206,55 @@ fun NebulaColorPicker(
                     color = colors.textPrimary
                 )
 
-                // Current Hex Readout Badge
-                Box(
-                    modifier = Modifier
-                        .clip(shapes.chip)
-                        .background(currentColor.copy(alpha = 0.2f))
-                        .border(1.dp, currentColor, shapes.chip)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                // Favorite toggle, Eyedropper & Current Hex Readout Badge
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = currentHex,
-                        style = typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        ),
-                        color = if (value < 0.4f) colors.textPrimary else currentColor
-                    )
+                    if (onOpenEyedropper != null) {
+                        IconButton(
+                            onClick = onOpenEyedropper,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Colorize,
+                                contentDescription = stringResource(R.string.appearance_eyedropper),
+                                tint = colors.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    if (onToggleFavorite != null) {
+                        val isFav = favoriteColors.any { it.equals(currentHex, ignoreCase = true) }
+                        IconButton(
+                            onClick = { onToggleFavorite(currentHex) },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = stringResource(R.string.appearance_favorite_colors),
+                                tint = if (isFav) colors.statusWarning else colors.textMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.chip)
+                            .background(currentColor.copy(alpha = 0.2f))
+                            .border(1.dp, currentColor, shapes.chip)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = currentHex,
+                            style = typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            ),
+                            color = if (value < 0.4f) colors.textPrimary else currentColor
+                        )
+                    }
                 }
             }
 
@@ -263,7 +317,8 @@ fun NebulaColorPicker(
                     }
                 }
 
-                // Interactive Mini Sample Button
+                // Interactive Mini Sample Button (WCAG AA contrast enforced)
+                val sampleOnHex = ContrastGuard.ensureTextContrast("#FFFFFF", currentHex, 4.5).effectiveColorHex
                 Box(
                     modifier = Modifier
                         .clip(shapes.button)
@@ -274,7 +329,7 @@ fun NebulaColorPicker(
                         text = "Sample",
                         style = typography.bodySmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = if (value > 0.8f && saturation < 0.35f) Color(0xFF101014) else Color.White
+                            color = parseColor(sampleOnHex, colors.onPrimary)
                         )
                     )
                 }
@@ -496,6 +551,216 @@ fun NebulaColorPicker(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(spacing.md))
+
+            // Direct HEX input row (#RRGGBB)
+            var hexInput by remember(activeColorHex) { mutableStateOf(activeColorHex.uppercase()) }
+            val normalizedCandidate = remember(hexInput) {
+                val clean = hexInput.trim().removePrefix("#").uppercase()
+                if (clean.matches(Regex("[0-9A-F]{6}"))) "#$clean" else null
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+            ) {
+                OutlinedTextField(
+                    value = hexInput,
+                    onValueChange = { raw ->
+                        if (raw.length <= 7) hexInput = raw.uppercase()
+                    },
+                    label = { Text(stringResource(R.string.appearance_hex_input), maxLines = 1) },
+                    singleLine = true,
+                    textStyle = typography.telemetryMono.copy(color = colors.textPrimary),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.borderStrong,
+                        focusedLabelColor = colors.primary,
+                        unfocusedLabelColor = colors.textMuted,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    enabled = normalizedCandidate != null,
+                    onClick = {
+                        normalizedCandidate?.let { validHex ->
+                            val hsv = hexToHsv(validHex)
+                            hue = hsv.hue
+                            saturation = hsv.saturation
+                            value = hsv.value
+                            onActiveColorChanged(validHex)
+                        }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.appearance_apply_hex),
+                        style = typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (normalizedCandidate != null) colors.primary else colors.textMuted
+                    )
+                }
+            }
+
+            // Recent, Favorite & Wallpaper Swatches
+            if (extractedWallpaperColors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Text(
+                    text = stringResource(R.string.appearance_wallpaper_colors),
+                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    extractedWallpaperColors.forEach { hex ->
+                        SwatchCircle(
+                            color = parseColor(hex, colors.primary),
+                            isSelected = activeColorHex.equals(hex, ignoreCase = true),
+                            onClick = {
+                                val hsv = hexToHsv(hex)
+                                hue = hsv.hue
+                                saturation = hsv.saturation
+                                value = hsv.value
+                                onActiveColorChanged(hex)
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (favoriteColors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Text(
+                    text = stringResource(R.string.appearance_favorite_colors),
+                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    favoriteColors.forEach { hex ->
+                        SwatchCircle(
+                            color = parseColor(hex, colors.primary),
+                            isSelected = activeColorHex.equals(hex, ignoreCase = true),
+                            onClick = {
+                                val hsv = hexToHsv(hex)
+                                hue = hsv.hue
+                                saturation = hsv.saturation
+                                value = hsv.value
+                                onActiveColorChanged(hex)
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (recentColors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Text(
+                    text = stringResource(R.string.appearance_recent_colors),
+                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    recentColors.forEach { hex ->
+                        SwatchCircle(
+                            color = parseColor(hex, colors.primary),
+                            isSelected = activeColorHex.equals(hex, ignoreCase = true),
+                            onClick = {
+                                val hsv = hexToHsv(hex)
+                                hue = hsv.hue
+                                saturation = hsv.saturation
+                                value = hsv.value
+                                onActiveColorChanged(hex)
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(spacing.sm))
+
+            // Tonal Palette Strip & Contrast Guard Explanation
+            val surfaceHexNow = String.format(Locale.US, "#%06X", colors.surface.toArgb() and 0x00FFFFFF)
+            val tonal = remember(primaryColorHex, accentColorHex, surfaceHexNow, colors.isDark) {
+                ContrastGuard.generateTonalPalette(
+                    primarySeedHex = primaryColorHex,
+                    accentSeedHex = accentColorHex,
+                    surfaceHex = surfaceHexNow,
+                    isDark = colors.isDark
+                )
+            }
+            val tuneResult = remember(activeColorHex, surfaceHexNow) {
+                ContrastGuard.tuneAccentForBackground(activeColorHex, surfaceHexNow, 3.0)
+            }
+            val finalRatio = remember(tuneResult, surfaceHexNow) {
+                ContrastGuard.calculateContrastRatio(tuneResult.effectiveColorHex, surfaceHexNow)
+            }
+
+            Text(
+                text = stringResource(R.string.appearance_tonal_palette),
+                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "Pri" to tonal.primaryHex,
+                    "Cont" to tonal.primaryContainerHex,
+                    "Acc" to tonal.secondaryHex,
+                    "SCont" to tonal.secondaryContainerHex,
+                    "Muted" to tonal.mutedTextHex
+                ).forEach { (tag, hex) ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .clip(shapes.xs)
+                                .background(parseColor(hex, colors.primary))
+                                .border(0.5.dp, colors.borderSubtle, shapes.xs)
+                        )
+                        Text(
+                            text = tag,
+                            style = typography.labelSmall.copy(fontSize = 10.sp),
+                            color = colors.textMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (tuneResult.wasAdjusted) {
+                    stringResource(
+                        R.string.appearance_contrast_adjusted,
+                        activeColorHex.uppercase(),
+                        tuneResult.effectiveColorHex,
+                        tuneResult.reason ?: "WCAG"
+                    )
+                } else {
+                    stringResource(R.string.appearance_contrast_passed, finalRatio)
+                },
+                style = typography.labelSmall,
+                color = if (tuneResult.wasAdjusted) colors.statusWarning else colors.statusOk
+            )
         }
     }
 }
@@ -522,7 +787,7 @@ private fun ColorTargetChip(
                 shape = shapes.button
             )
             .clickable { onClick() }
-            .defaultMinSize(minHeight = 44.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -539,7 +804,8 @@ private fun ColorTargetChip(
                 text = title,
                 style = typography.bodySmall.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium),
                 color = if (isSelected) colors.textPrimary else colors.textMuted,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -555,24 +821,31 @@ private fun SwatchCircle(
 
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(color)
-            .border(
-                width = if (isSelected) 3.dp else 1.dp,
-                color = if (isSelected) Color.White else colors.borderSubtle,
-                shape = CircleShape
-            )
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        if (isSelected) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-            )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(color)
+                .border(
+                    width = if (isSelected) 3.dp else 1.dp,
+                    color = if (isSelected) Color.White else colors.borderSubtle,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                )
+            }
         }
     }
 }

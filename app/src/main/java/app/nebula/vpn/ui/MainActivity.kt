@@ -14,25 +14,62 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
+import android.os.StrictMode
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalView
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
+import app.nebula.vpn.ui.components.NebulaBottomNav
+import app.nebula.vpn.ui.components.NebulaConfirmationDialog
+import app.nebula.vpn.ui.components.NebulaContentDialog
+import app.nebula.vpn.ui.components.NebulaNavDestination
+import app.nebula.vpn.ui.components.NebulaNavigationRail
+import app.nebula.vpn.ui.components.NebulaSnackbar
+import app.nebula.vpn.ui.components.NebulaTopBar
+import app.nebula.vpn.ui.onboarding.OnboardingImportStatus
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Dns
@@ -48,9 +85,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
+import app.nebula.vpn.core.model.NavigationStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +104,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -120,13 +163,18 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
-sealed class Screen(val index: Int, val titleRes: Int, val icon: ImageVector) {
-    object Home : Screen(0, R.string.nav_home, Icons.Default.Shield)
-    object Servers : Screen(1, R.string.nav_servers, Icons.Default.Dns)
-    object Settings : Screen(2, R.string.nav_settings, Icons.Default.Settings)
-    object Routing : Screen(3, R.string.nav_routing, Icons.Default.AltRoute)
+sealed class Screen(
+    val index: Int,
+    val titleRes: Int,
+    val icon: ImageVector,
+    val shortTitleRes: Int = titleRes
+) {
+    object Home : Screen(0, R.string.nav_home, Icons.Default.Shield, R.string.nav_home_short)
+    object Servers : Screen(1, R.string.nav_servers, Icons.Default.Dns, R.string.nav_servers_short)
+    object Settings : Screen(2, R.string.nav_settings, Icons.Default.Settings, R.string.nav_settings_short)
+    object Routing : Screen(3, R.string.nav_routing, Icons.AutoMirrored.Filled.AltRoute, R.string.nav_routing_short)
     object Doctor : Screen(4, R.string.nav_doctor, Icons.Default.MedicalServices)
-    object Tools : Screen(5, R.string.nav_tools, Icons.Default.Build)
+    object Tools : Screen(5, R.string.nav_tools, Icons.Default.Build, R.string.nav_tools_short)
     object Appearance : Screen(6, R.string.nav_appearance, Icons.Default.Palette)
 }
 
@@ -151,6 +199,9 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var vpnRepository: VpnRepository
 
+    @Inject
+    lateinit var demoModeManager: app.nebula.vpn.core.demo.DemoModeManager
+
     private var onVpnPermissionGranted: (() -> Unit)? = null
 
     private val vpnPrepareLauncher = registerForActivityResult(
@@ -162,28 +213,87 @@ class MainActivity : AppCompatActivity() {
         onVpnPermissionGranted = null
     }
 
+    private val hasNotificationPermissionState = mutableStateOf(true)
+    @Volatile
+    private var isInitialPrefsReady = false
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* handled */ }
+    ) { granted ->
+        hasNotificationPermissionState.value = granted
+    }
+
+    private fun refreshNotificationPermissionState() {
+        hasNotificationPermissionState.value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
 
     private var pendingImportProfileState = mutableStateOf<ProxyProfile?>(null)
     private var pendingImportSubscriptionUrl = mutableStateOf<String?>(null)
     private val requestedScreenState = mutableStateOf<Screen?>(null)
+    private val initialThemeState = mutableStateOf(ThemeRepository.DEFAULT_THEME)
+    private val initialOnboardingDoneState = mutableStateOf<Boolean?>(null)
+    private val initialLanguageCodeState = mutableStateOf("en")
+    private val forceRtlPreviewState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (app.nebula.vpn.BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+        }
+        val splashStartMs = System.currentTimeMillis()
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        refreshNotificationPermissionState()
 
-        // Ensure MainActivity component is enabled to unfreeze launcher on Xiaomi HyperOS
-        try {
-            val mainComp = android.content.ComponentName(this, MainActivity::class.java)
-            if (packageManager.getComponentEnabledSetting(mainComp) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-                packageManager.setComponentEnabledSetting(
-                    mainComp,
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    PackageManager.DONT_KILL_APP
-                )
+        splashScreen.setKeepOnScreenCondition {
+            !isInitialPrefsReady && (System.currentTimeMillis() - splashStartMs < 250L)
+        }
+        lifecycleScope.launch {
+            try {
+                initialThemeState.value = themeRepository.activeTheme.first()
+                initialLanguageCodeState.value = settingsRepository.languageCode.first()
+                val storedOnboarding = settingsRepository.onboardingDone.first()
+                if (initialOnboardingDoneState.value == null) {
+                    initialOnboardingDoneState.value = storedOnboarding
+                }
+            } finally {
+                if (initialOnboardingDoneState.value == null) {
+                    initialOnboardingDoneState.value = false
+                }
+                isInitialPrefsReady = true
             }
-        } catch (_: Exception) {}
+        }
+
+        // Initialize Theme Safety Net (crash-loop detection & auto-revert guard)
+        app.nebula.vpn.ui.theme.ThemeSafetyNet.onAppStartup(this, themeRepository, lifecycleScope)
+
+        // Ensure MainActivity component is enabled off the main thread to avoid PackageManager IPC blocking cold start
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val mainComp = android.content.ComponentName(this@MainActivity, MainActivity::class.java)
+                if (packageManager.getComponentEnabledSetting(mainComp) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                    packageManager.setComponentEnabledSetting(
+                        mainComp,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                }
+            } catch (_: Exception) {}
+        }
 
         // Apply FLAG_SECURE dynamically
         lifecycleScope.launch {
@@ -204,18 +314,19 @@ class MainActivity : AppCompatActivity() {
 
         setContent {
             val activeTheme by themeRepository.activeTheme.collectAsState(
-                initial = ThemeRepository.PRESET_EMERALD_CYBER
+                initial = initialThemeState.value
             )
+            val preloadedOnboarding = initialOnboardingDoneState.value
             val isOnboardingDone by settingsRepository.onboardingDone.collectAsState(
-                initial = true
+                initial = preloadedOnboarding ?: true
             )
             val currentLanguageCode by settingsRepository.languageCode.collectAsState(
-                initial = "en"
+                initial = initialLanguageCodeState.value
             )
 
-            // Safely request notification permission after UI composition to prevent Xiaomi HyperOS modal window deadlocks
-            LaunchedEffect(Unit) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Request notification permission only after onboarding finishes (or Step 3 triggers it directly)
+            LaunchedEffect(isOnboardingDone) {
+                if (isOnboardingDone && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     if (ContextCompat.checkSelfPermission(
                             this@MainActivity,
                             Manifest.permission.POST_NOTIFICATIONS
@@ -227,7 +338,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             val baseContext = LocalContext.current
-            val (localizedContext, localizedConfig) = remember(currentLanguageCode) {
+            val systemLayoutDir = baseContext.resources.configuration.layoutDirection
+            val (localizedContext, localizedConfig) = remember(currentLanguageCode, systemLayoutDir) {
                 val targetLocale = when (currentLanguageCode) {
                     "ru" -> Locale("ru")
                     "uk" -> Locale("uk")
@@ -238,6 +350,9 @@ class MainActivity : AppCompatActivity() {
                 Locale.setDefault(targetLocale)
                 val config = Configuration(baseContext.resources.configuration)
                 config.setLocale(targetLocale)
+                if (systemLayoutDir == android.view.View.LAYOUT_DIRECTION_RTL) {
+                    config.setLayoutDirection(Locale("ar"))
+                }
                 val configContext = try {
                     baseContext.createConfigurationContext(config)
                 } catch (_: Exception) {
@@ -251,13 +366,99 @@ class MainActivity : AppCompatActivity() {
                 Pair(wrapped, config)
             }
 
+            val forceRtlPreview by forceRtlPreviewState
+            val resolvedLayoutDirection = if (
+                forceRtlPreview ||
+                systemLayoutDir == android.view.View.LAYOUT_DIRECTION_RTL
+            ) {
+                androidx.compose.ui.unit.LayoutDirection.Rtl
+            } else {
+                androidx.compose.ui.platform.LocalLayoutDirection.current
+            }
+
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
-                LocalConfiguration provides localizedConfig
+                LocalConfiguration provides localizedConfig,
+                androidx.compose.ui.platform.LocalLayoutDirection provides resolvedLayoutDirection
             ) {
+                val snackbarHostState = remember { SnackbarHostState() }
+                val uiScope = rememberCoroutineScope()
+                val view = LocalView.current
+
                 NebulaTheme(config = activeTheme) {
-                if (!isOnboardingDone) {
+                val systemBarDark = !NebulaTheme.colors.isDark
+                SideEffect {
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = systemBarDark
+                        isAppearanceLightNavigationBars = systemBarDark
+                    }
+                }
+
+                if (!isInitialPrefsReady && preloadedOnboarding == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(NebulaTheme.colors.background)
+                    )
+                } else if (!isOnboardingDone) {
+                    val hasNotifPerm by hasNotificationPermissionState
                     OnboardingScreen(
+                        currentLanguageCode = currentLanguageCode,
+                        activeDirection = activeTheme.direction,
+                        hasNotificationPermission = hasNotifPerm,
+                        onSelectLanguage = { code ->
+                            lifecycleScope.launch { settingsRepository.setLanguageCode(code) }
+                        },
+                        onSelectDirection = { presetId ->
+                            lifecycleScope.launch {
+                                when (presetId) {
+                                    "clean_mono" -> themeRepository.setActiveTheme(ThemeRepository.PRESET_CLEAN_MONO)
+                                    "soft_material" -> themeRepository.setActiveTheme(ThemeRepository.PRESET_SOFT_MATERIAL)
+                                    else -> themeRepository.setActiveTheme(ThemeRepository.PRESET_AURORA_GLASS)
+                                }
+                            }
+                        },
+                        onImportLink = { rawLink ->
+                            if (rawLink.startsWith("http://", ignoreCase = true) ||
+                                rawLink.startsWith("https://", ignoreCase = true)
+                            ) {
+                                when (val res = subscriptionRepository.addSubscription(rawLink)) {
+                                    is Result.Success -> OnboardingImportStatus(
+                                        isSuccess = true,
+                                        message = getString(R.string.onboarding_sub_added_ready, res.data.title)
+                                    )
+                                    is Result.Error -> OnboardingImportStatus(
+                                        isSuccess = false,
+                                        message = getString(
+                                            R.string.import_subscription_error,
+                                            res.exception.message ?: ""
+                                        )
+                                    )
+                                }
+                            } else {
+                                when (val parsed = LinkParser.parse(rawLink)) {
+                                    is Result.Success -> {
+                                        profileRepository.saveProfile(parsed.data)
+                                        settingsRepository.setSelectedProfileId(parsed.data.id)
+                                        OnboardingImportStatus(
+                                            isSuccess = true,
+                                            message = getString(R.string.import_profile_success, parsed.data.name)
+                                        )
+                                    }
+                                    is Result.Error -> OnboardingImportStatus(
+                                        isSuccess = false,
+                                        message = parsed.exception.message ?: getString(R.string.import_qr_unknown)
+                                    )
+                                }
+                            }
+                        },
+                        onRequestNotificationPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                hasNotificationPermissionState.value = true
+                            }
+                        },
                         onComplete = { routingPresetDirectRu ->
                             lifecycleScope.launch {
                                 settingsRepository.setOnboardingDone(true)
@@ -292,84 +493,75 @@ class MainActivity : AppCompatActivity() {
                         }
                     )
                 } else {
-                    MainNavigationContent()
+                    MainNavigationContent(snackbarHostState = snackbarHostState)
                 }
 
                 // Import Single Server Confirmation Dialog
                 val pending = pendingImportProfileState.value
                 if (pending != null) {
-                    AlertDialog(
-                        onDismissRequest = { pendingImportProfileState.value = null },
-                        title = { Text(stringResource(R.string.add_profile)) },
-                        text = {
-                            Column {
-                                Text("Название: ${pending.name}")
-                                Text("Протокол: ${pending.protocol.name}")
-                                Text("Адрес: ${pending.server}:${pending.port}")
+                    NebulaContentDialog(
+                        title = stringResource(R.string.add_profile),
+                        confirmText = stringResource(R.string.import_profile_action),
+                        cancelText = stringResource(R.string.common_cancel),
+                        onConfirm = {
+                            pendingImportProfileState.value = null
+                            lifecycleScope.launch {
+                                profileRepository.saveProfile(pending)
+                                settingsRepository.setSelectedProfileId(pending.id)
+                                snackbarHostState.showSnackbar(
+                                    getString(R.string.import_profile_success, pending.name)
+                                )
                             }
                         },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                lifecycleScope.launch {
-                                    profileRepository.saveProfile(pending)
-                                    settingsRepository.setSelectedProfileId(pending.id)
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        "Импортирован: ${pending.name}",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    pendingImportProfileState.value = null
-                                }
-                            }) {
-                                Text("Импортировать")
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { pendingImportProfileState.value = null }) {
-                                Text("Отмена")
-                            }
+                        onDismiss = { pendingImportProfileState.value = null }
+                    ) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.import_profile_name_label, pending.name),
+                                color = NebulaTheme.colors.textSecondary
+                            )
+                            Text(
+                                text = stringResource(R.string.import_profile_protocol_label, pending.protocol.name),
+                                color = NebulaTheme.colors.textSecondary
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.import_profile_address_label,
+                                    pending.server,
+                                    pending.port
+                                ),
+                                color = NebulaTheme.colors.textSecondary
+                            )
                         }
-                    )
+                    }
                 }
 
                 // Import Subscription Confirmation Dialog
                 val pendingSub = pendingImportSubscriptionUrl.value
                 if (pendingSub != null) {
-                    AlertDialog(
-                        onDismissRequest = { pendingImportSubscriptionUrl.value = null },
-                        title = { Text("Импортировать подписку?") },
-                        text = {
-                            Text("Загрузить конфигурацию и серверы по ссылке:\n$pendingSub")
-                        },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                val url = pendingSub
-                                pendingImportSubscriptionUrl.value = null
-                                lifecycleScope.launch {
-                                    val res = subscriptionRepository.addSubscription(url)
-                                    if (res is Result.Success) {
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "Подписка добавлена: ${res.data.title}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else if (res is Result.Error) {
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "Ошибка загрузки: ${res.exception.message}",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
+                    NebulaConfirmationDialog(
+                        title = stringResource(R.string.import_subscription_confirm_title),
+                        message = stringResource(R.string.import_subscription_confirm_desc, pendingSub),
+                        confirmText = stringResource(R.string.import_profile_action),
+                        cancelText = stringResource(R.string.common_cancel),
+                        onConfirm = {
+                            val url = pendingSub
+                            pendingImportSubscriptionUrl.value = null
+                            uiScope.launch {
+                                when (val res = subscriptionRepository.addSubscription(url)) {
+                                    is Result.Success -> snackbarHostState.showSnackbar(
+                                        getString(R.string.import_subscription_added, res.data.title)
+                                    )
+                                    is Result.Error -> snackbarHostState.showSnackbar(
+                                        getString(
+                                            R.string.import_subscription_error,
+                                            res.exception.message ?: ""
+                                        )
+                                    )
                                 }
-                            }) {
-                                Text("Загрузить")
                             }
                         },
-                        dismissButton = {
-                            TextButton(onClick = { pendingImportSubscriptionUrl.value = null }) {
-                                Text("Отмена")
-                            }
-                        }
+                        onDismiss = { pendingImportSubscriptionUrl.value = null }
                     )
                 }
             }
@@ -383,21 +575,129 @@ class MainActivity : AppCompatActivity() {
         handleIntent(intent)
     }
 
+    companion object {
+        const val EXTRA_OPEN_SCREEN = "app.nebula.vpn.extra.OPEN_SCREEN"
+    }
+
     private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_OPEN_SCREEN)?.let { screenKey ->
+            when (screenKey.lowercase()) {
+                "doctor" -> requestedScreenState.value = Screen.Doctor
+                "tools" -> requestedScreenState.value = Screen.Tools
+                "servers" -> requestedScreenState.value = Screen.Servers
+                "routing" -> requestedScreenState.value = Screen.Routing
+                "settings" -> requestedScreenState.value = Screen.Settings
+            }
+            intent.removeExtra(EXTRA_OPEN_SCREEN)
+            return
+        }
         val uri: Uri? = intent?.data
         if (uri != null) {
+            if (uri.scheme == "nebula" && uri.host == "doctor") {
+                requestedScreenState.value = Screen.Doctor
+                return
+            }
             if (uri.scheme == "nebula" && uri.host == "set") {
+                if (!app.nebula.vpn.BuildConfig.DEBUG) {
+                    // Reject external deep-link state mutation in production release builds
+                    return
+                }
                 uri.getQueryParameter("lang")?.let { lang ->
                     lifecycleScope.launch { settingsRepository.setLanguageCode(lang) }
                 }
                 uri.getQueryParameter("preset")?.let { preset ->
                     lifecycleScope.launch {
-                        when (preset) {
-                            "oled_crimson" -> themeRepository.setActiveTheme(ThemeRepository.PRESET_OLED_CRIMSON)
-                            "cyber_violet" -> themeRepository.setActiveTheme(ThemeRepository.PRESET_CYBER_VIOLET)
-                            "monochrome" -> themeRepository.setActiveTheme(ThemeRepository.PRESET_MONOCHROME)
-                            "emerald_cyber" -> themeRepository.setActiveTheme(ThemeRepository.PRESET_EMERALD_CYBER)
+                        var adjustedTheme = ThemeRepository.BUILT_IN_PRESETS
+                            .firstOrNull { it.presetId == preset }
+                            ?: when (preset) {
+                                "aurora_glass" -> ThemeRepository.PRESET_AURORA_GLASS
+                                "clean_mono" -> ThemeRepository.PRESET_CLEAN_MONO
+                                "soft_material" -> ThemeRepository.PRESET_SOFT_MATERIAL
+                                else -> ThemeRepository.DEFAULT_THEME
+                            }
+                        uri.getQueryParameter("density")?.let { d ->
+                            val density = when (d.lowercase()) {
+                                "compact" -> app.nebula.vpn.core.model.CardDensity.COMPACT
+                                "spacious" -> app.nebula.vpn.core.model.CardDensity.SPACIOUS
+                                else -> app.nebula.vpn.core.model.CardDensity.COMFORTABLE
+                            }
+                            adjustedTheme = adjustedTheme.copy(density = density)
                         }
+                        uri.getQueryParameter("fontscale")?.toFloatOrNull()?.let { fs ->
+                            adjustedTheme = adjustedTheme.copy(fontScale = fs)
+                        }
+                        if (app.nebula.vpn.BuildConfig.DEBUG) {
+                            when (uri.getQueryParameter("wallpaper")?.lowercase()) {
+                                "sample" -> {
+                                    val wpPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        val outFile = java.io.File(cacheDir, "debug_aurora_wallpaper.png")
+                                        if (!outFile.exists()) {
+                                            val bmp = android.graphics.Bitmap.createBitmap(360, 800, android.graphics.Bitmap.Config.ARGB_8888)
+                                            val canvas = android.graphics.Canvas(bmp)
+                                            val paint = android.graphics.Paint().apply {
+                                                shader = android.graphics.LinearGradient(
+                                                    0f, 0f, 360f, 800f,
+                                                    intArrayOf(0xFF0A2E38.toInt(), 0xFF154E63.toInt(), 0xFF3A1C71.toInt(), 0xFF1A5E4B.toInt()),
+                                                    null,
+                                                    android.graphics.Shader.TileMode.CLAMP
+                                                )
+                                            }
+                                            canvas.drawRect(0f, 0f, 360f, 800f, paint)
+                                            java.io.FileOutputStream(outFile).use { fos ->
+                                                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, fos)
+                                            }
+                                            bmp.recycle()
+                                        }
+                                        outFile.absolutePath
+                                    }
+                                    adjustedTheme = adjustedTheme.copy(
+                                        direction = app.nebula.vpn.core.model.DesignDirection.AURORA_GLASS,
+                                        surfaceStyle = app.nebula.vpn.core.model.SurfaceStyle.GLASS,
+                                        glassContainerAlpha = 0.78f,
+                                        backgroundType = app.nebula.vpn.core.model.BackgroundType.USER_IMAGE,
+                                        backgroundImageUri = wpPath,
+                                        backgroundDimAlpha = 0.22f,
+                                        backgroundBlurRadius = 10
+                                    )
+                                }
+                                "clear" -> {
+                                    adjustedTheme = adjustedTheme.copy(backgroundImageUri = null)
+                                }
+                            }
+                        }
+                        themeRepository.setActiveTheme(adjustedTheme)
+                    }
+                }
+                if (app.nebula.vpn.BuildConfig.DEBUG) {
+                    uri.getQueryParameter("demo")?.let { demoFlag ->
+                        if (demoFlag.equals("true", ignoreCase = true) || demoFlag == "1") {
+                            val scenParam = uri.getQueryParameter("scenario")?.uppercase()
+                            val stateParam = uri.getQueryParameter("state")?.uppercase()
+                            val scen = app.nebula.vpn.core.demo.DemoScenario.entries.firstOrNull { it.name == scenParam }
+                                ?: app.nebula.vpn.core.demo.DemoScenario.POPULATED
+                            val preset = app.nebula.vpn.core.demo.DemoConnectionPreset.entries.firstOrNull { it.name == stateParam }
+                                ?: when (scen) {
+                                    app.nebula.vpn.core.demo.DemoScenario.EMPTY -> app.nebula.vpn.core.demo.DemoConnectionPreset.DISCONNECTED
+                                    app.nebula.vpn.core.demo.DemoScenario.LOADING -> app.nebula.vpn.core.demo.DemoConnectionPreset.CONNECTING
+                                    app.nebula.vpn.core.demo.DemoScenario.ERROR -> app.nebula.vpn.core.demo.DemoConnectionPreset.ERROR
+                                    app.nebula.vpn.core.demo.DemoScenario.POPULATED -> app.nebula.vpn.core.demo.DemoConnectionPreset.CONNECTED
+                                }
+                            demoModeManager.enableDemo(scen, preset)
+                        } else if (demoFlag.equals("false", ignoreCase = true) || demoFlag == "0") {
+                            demoModeManager.disableDemo()
+                        }
+                    }
+                }
+                uri.getQueryParameter("rtl")?.let { rtl ->
+                    forceRtlPreviewState.value = rtl.equals("true", ignoreCase = true) || rtl == "1"
+                }
+                uri.getQueryParameter("onboarding")?.let { onb ->
+                    if (onb.equals("show", ignoreCase = true) || onb == "0") {
+                        initialOnboardingDoneState.value = false
+                        lifecycleScope.launch { settingsRepository.setOnboardingDone(false) }
+                    } else if (onb.equals("done", ignoreCase = true) || onb == "1") {
+                        initialOnboardingDoneState.value = true
+                        lifecycleScope.launch { settingsRepository.setOnboardingDone(true) }
                     }
                 }
                 uri.getQueryParameter("screen")?.let { s ->
@@ -436,43 +736,80 @@ class MainActivity : AppCompatActivity() {
     }
 
     @Composable
-    private fun MainNavigationContent() {
+    private fun MainNavigationContent(snackbarHostState: SnackbarHostState) {
         var currentScreen by remember { mutableStateOf<Screen>(Screen.Home) }
+        var previousTopScreen by remember { mutableStateOf<Screen>(Screen.Home) }
         var showQrScanner by remember { mutableStateOf(false) }
+
+        val navigateToTopScreen: (Screen) -> Unit = { target ->
+            previousTopScreen = target
+            currentScreen = target
+        }
+        val navigateToSubScreen: (Screen) -> Unit = { target ->
+            if (currentScreen !in listOf(Screen.Doctor, Screen.Appearance)) {
+                previousTopScreen = currentScreen
+            }
+            currentScreen = target
+        }
 
         val requestedScreen by requestedScreenState
         LaunchedEffect(requestedScreen) {
             val req = requestedScreen
             if (req != null) {
-                currentScreen = req
+                if (req in listOf(Screen.Doctor, Screen.Appearance)) {
+                    navigateToSubScreen(req)
+                } else {
+                    navigateToTopScreen(req)
+                }
                 requestedScreenState.value = null
             }
         }
 
         val homeViewModel: HomeViewModel = hiltViewModel()
 
-        // Primary bottom bar tabs (Home, Servers, Routing, Tools, Settings)
-        val bottomBarScreens = listOf(
-            Screen.Home,
-            Screen.Servers,
-            Screen.Routing,
-            Screen.Tools,
-            Screen.Settings
+        val configuration = LocalConfiguration.current
+        val isWideScreen = configuration.screenWidthDp >= 600
+
+        val themeConfig = LocalThemeConfig.current
+        val screenKeyMap = mapOf(
+            "HOME" to Screen.Home,
+            "SERVERS" to Screen.Servers,
+            "ROUTING" to Screen.Routing,
+            "TOOLS" to Screen.Tools,
+            "SETTINGS" to Screen.Settings
         )
 
-        // Handle Back navigation for sub-screens
+        // Primary navigation tabs respecting user order & visibility while guaranteeing Settings remains reachable
+        val configuredTabs = themeConfig.navigationTabOrder.mapNotNull { key ->
+            val scr = screenKeyMap[key]
+            if (scr != null && themeConfig.isNavTabVisible(key)) scr else null
+        }.ifEmpty {
+            listOf(
+                Screen.Home,
+                Screen.Servers,
+                Screen.Routing,
+                Screen.Tools,
+                Screen.Settings
+            )
+        }
+        val bottomBarScreens = if (Screen.Settings in configuredTabs) {
+            configuredTabs
+        } else {
+            configuredTabs + Screen.Settings
+        }
+
         val isSubScreen = currentScreen in listOf(
             Screen.Doctor,
             Screen.Appearance
         )
 
-        if (isSubScreen) {
-            BackHandler {
-                currentScreen = Screen.Settings
+        BackHandler(enabled = isSubScreen || currentScreen != Screen.Home) {
+            if (isSubScreen) {
+                currentScreen = previousTopScreen
+            } else {
+                navigateToTopScreen(Screen.Home)
             }
         }
-
-        val themeConfig = LocalThemeConfig.current
         val imgUri = themeConfig.backgroundImageUri
         val hasCustomImage = themeConfig.backgroundType == BackgroundType.USER_IMAGE &&
                 !imgUri.isNullOrEmpty() &&
@@ -481,6 +818,20 @@ class MainActivity : AppCompatActivity() {
                  imgUri.startsWith("content://", ignoreCase = true) ||
                  java.io.File(imgUri).exists())
         val navColors = NebulaTheme.colors
+        val topLevelDestinations = bottomBarScreens.map { screen ->
+            NebulaNavDestination(
+                id = screen.index.toString(),
+                label = stringResource(screen.shortTitleRes),
+                icon = screen.icon
+            )
+        }
+        val railDestinations = bottomBarScreens.map { screen ->
+            NebulaNavDestination(
+                id = screen.index.toString(),
+                label = stringResource(screen.titleRes),
+                icon = screen.icon
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -488,6 +839,20 @@ class MainActivity : AppCompatActivity() {
                 .background(navColors.background)
         ) {
             if (hasCustomImage) {
+                val contentScaleMode = when (themeConfig.backgroundFitMode.uppercase()) {
+                    "FIT" -> ContentScale.Fit
+                    "FILL" -> ContentScale.FillBounds
+                    "CENTER" -> ContentScale.Inside
+                    else -> ContentScale.Crop
+                }
+                val canBlur = app.nebula.vpn.ui.theme.DeviceCapabilityDetector.supportsRenderEffect() &&
+                    !themeConfig.liteUiMode &&
+                    themeConfig.backgroundBlurRadius > 0
+                val reduceMotionNow = app.nebula.vpn.ui.theme.LocalReduceMotion.current
+                val parallaxParallaxScale = if (themeConfig.backgroundParallax && !themeConfig.liteUiMode && !reduceMotionNow) {
+                    1.04f + (currentScreen.index * 0.008f)
+                } else 1.0f
+
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
                         .data(themeConfig.backgroundImageUri)
@@ -495,91 +860,144 @@ class MainActivity : AppCompatActivity() {
                         .crossfade(true)
                         .build(),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = contentScaleMode,
+                    alpha = themeConfig.backgroundOpacity.coerceIn(0.10f, 1.0f),
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (themeConfig.backgroundBlurRadius > 0) {
-                                Modifier.blur(themeConfig.backgroundBlurRadius.coerceIn(1, 20).dp)
+                            if (parallaxParallaxScale > 1.0f) {
+                                Modifier.scale(parallaxParallaxScale)
+                            } else Modifier
+                        )
+                        .then(
+                            if (canBlur) {
+                                Modifier.blur(themeConfig.backgroundBlurRadius.coerceIn(1, 24).dp)
                             } else Modifier
                         )
                 )
 
-                // Contrast scrim overlay to guarantee WCAG AA readability for all screens
+                // Adaptive scrim overlay to guarantee WCAG AA readability for all screens (including blur fallback on Lite UI)
+                val baseScrimColor = if (navColors.isDark) Color.Black else Color.White
+                val extraLiteFallback = if (!canBlur && themeConfig.backgroundBlurRadius > 0) 0.14f else 0f
+                val effectiveDim = (themeConfig.backgroundDimAlpha + extraLiteFallback).coerceIn(0.15f, 0.95f)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = themeConfig.backgroundDimAlpha.coerceIn(0.15f, 0.95f)))
+                        .background(baseScrimColor.copy(alpha = effectiveDim))
                 )
             }
 
             Scaffold(
                 containerColor = if (hasCustomImage) Color.Transparent else navColors.background,
+                contentWindowInsets = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.navigationBarsPadding()
+                    ) { data ->
+                        NebulaSnackbar(snackbarData = data)
+                    }
+                },
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = if (hasCustomImage) navColors.surface.copy(alpha = 0.85f) else navColors.surface,
-                        contentColor = navColors.textPrimary
-                    ) {
-                        bottomBarScreens.forEach { screen ->
-                            val isSelected = currentScreen == screen
-                            NavigationBarItem(
-                                icon = { Icon(screen.icon, contentDescription = stringResource(screen.titleRes)) },
-                                label = { Text(stringResource(screen.titleRes), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
-                                selected = isSelected,
-                                onClick = { currentScreen = screen },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = navColors.primary,
-                                    selectedTextColor = navColors.primary,
-                                    unselectedIconColor = navColors.textMuted,
-                                    unselectedTextColor = navColors.textMuted,
-                                    indicatorColor = navColors.primary.copy(alpha = 0.15f)
-                                )
-                            )
-                        }
+                    if (!isWideScreen) {
+                        NebulaBottomNav(
+                            destinations = topLevelDestinations,
+                            selectedId = currentScreen.index.toString(),
+                            onSelect = { selectedId ->
+                                bottomBarScreens.firstOrNull { it.index.toString() == selectedId }
+                                    ?.let(navigateToTopScreen)
+                            },
+                            style = themeConfig.navigationStyle,
+                            showLabels = themeConfig.navLabelsEnabled,
+                            indicatorStyle = themeConfig.navIndicatorStyle
+                        )
                     }
                 }
             ) { paddingValues ->
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues)
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        // Sub-screen header with Back button
-                        if (isSubScreen) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(if (hasCustomImage) navColors.surface.copy(alpha = 0.85f) else navColors.surface)
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                IconButton(onClick = { currentScreen = Screen.Settings }) {
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowBack,
-                                        contentDescription = "Back",
-                                        tint = navColors.textPrimary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(currentScreen.titleRes),
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = navColors.textPrimary
+                    if (isWideScreen) {
+                        NebulaNavigationRail(
+                            destinations = railDestinations,
+                            selectedId = currentScreen.index.toString(),
+                            onSelect = { selectedId ->
+                                bottomBarScreens.firstOrNull { it.index.toString() == selectedId }
+                                    ?.let(navigateToTopScreen)
+                            },
+                            modifier = Modifier.windowInsetsPadding(
+                                WindowInsets.statusBars.union(
+                                    WindowInsets.displayCutout.only(WindowInsetsSides.Start)
                                 )
-                            }
+                            )
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        // Unified edge-to-edge sub-screen TopBar
+                        if (isSubScreen) {
+                            NebulaTopBar(
+                                title = stringResource(currentScreen.titleRes),
+                                onBackClick = { currentScreen = previousTopScreen }
+                            )
                         }
 
-                        // Content
-                        Box(modifier = Modifier.weight(1f)) {
-                            when (currentScreen) {
+                        // Content with unified Nebula motion transitions
+                        val navMotion = NebulaTheme.motion
+                        AnimatedContent(
+                            targetState = currentScreen,
+                            modifier = Modifier.weight(1f),
+                            contentKey = { it::class },
+                            transitionSpec = {
+                                if (navMotion.isOff) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    val dur = navMotion.durationSelection
+                                    val intoSub = targetState == Screen.Doctor ||
+                                        targetState == Screen.Appearance
+                                    val fromSub = initialState == Screen.Doctor ||
+                                        initialState == Screen.Appearance
+                                    when {
+                                        intoSub && !fromSub -> {
+                                            (fadeIn(androidx.compose.animation.core.tween(dur)) +
+                                                slideInHorizontally(androidx.compose.animation.core.tween(dur)) { it / 6 })
+                                                .togetherWith(
+                                                    fadeOut(androidx.compose.animation.core.tween((dur * 0.75f).toInt()))
+                                                )
+                                        }
+                                        fromSub && !intoSub -> {
+                                            fadeIn(androidx.compose.animation.core.tween(dur))
+                                                .togetherWith(
+                                                    fadeOut(androidx.compose.animation.core.tween(dur)) +
+                                                        slideOutHorizontally(androidx.compose.animation.core.tween(dur)) { it / 6 }
+                                                )
+                                        }
+                                        else -> {
+                                            val tabDur = navMotion.durationPress
+                                            fadeIn(androidx.compose.animation.core.tween(tabDur)) togetherWith
+                                                fadeOut(androidx.compose.animation.core.tween(tabDur))
+                                        }
+                                    }
+                                }
+                            },
+                            label = "NebulaScreenContent"
+                        ) { targetScreen ->
+                            when (targetScreen) {
                                 is Screen.Home -> HomeScreen(
                                     viewModel = homeViewModel,
-                                    onNavigateToServers = { currentScreen = Screen.Servers },
+                                    onNavigateToServers = { navigateToTopScreen(Screen.Servers) },
+                                    onNavigateToRouting = { navigateToTopScreen(Screen.Routing) },
+                                    onNavigateToSettings = { navigateToTopScreen(Screen.Settings) },
+                                    onNavigateToDoctor = { navigateToSubScreen(Screen.Doctor) },
                                     onRequestConnect = {
-                                        requestVpnPermissionAndExecute {
+                                        if (demoModeManager.isDemoMode.value) {
                                             homeViewModel.toggleConnection()
+                                        } else {
+                                            requestVpnPermissionAndExecute {
+                                                homeViewModel.toggleConnection()
+                                            }
                                         }
                                     }
                                 )
@@ -610,10 +1028,10 @@ class MainActivity : AppCompatActivity() {
                                     val settingsViewModel: SettingsViewModel = hiltViewModel()
                                     SettingsScreen(
                                         viewModel = settingsViewModel,
-                                        onNavigateToRouting = { currentScreen = Screen.Routing },
-                                        onNavigateToAppearance = { currentScreen = Screen.Appearance },
-                                        onNavigateToDoctor = { currentScreen = Screen.Doctor },
-                                        onNavigateToTools = { currentScreen = Screen.Tools }
+                                        onNavigateToRouting = { navigateToTopScreen(Screen.Routing) },
+                                        onNavigateToAppearance = { navigateToSubScreen(Screen.Appearance) },
+                                        onNavigateToDoctor = { navigateToSubScreen(Screen.Doctor) },
+                                        onNavigateToTools = { navigateToTopScreen(Screen.Tools) }
                                     )
                                 }
                             }
@@ -635,18 +1053,14 @@ class MainActivity : AppCompatActivity() {
                                     lifecycleScope.launch {
                                         profileRepository.saveProfile(parsed.data)
                                         settingsRepository.setSelectedProfileId(parsed.data.id)
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "Импортирован: ${parsed.data.name}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        snackbarHostState.showSnackbar(
+                                            getString(R.string.import_profile_success, parsed.data.name)
+                                        )
                                     }
                                 } else {
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        "Неизвестный формат QR-кода",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    lifecycleScope.launch {
+                                        snackbarHostState.showSnackbar(getString(R.string.import_qr_unknown))
+                                    }
                                 }
                             }
                         }

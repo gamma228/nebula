@@ -43,7 +43,8 @@ class WindowsCoreController(
     val singBoxBinary: File = resolveDefaultSingBoxBinary(),
     val workingDir: File = resolveDefaultWorkingDir(),
     val systemProxy: WindowsSystemProxy = WindowsSystemProxy(workingDir),
-    val clashApiPort: Int = 9090
+    val clashApiPort: Int = 9090,
+    @Volatile var clashApiSecret: String = ""
 ) : CoreController {
 
     companion object {
@@ -65,7 +66,7 @@ class WindowsCoreController(
                 File("app\\resources\\sing-box.exe"),
                 File("C:\\Program Files\\Nebula\\resources\\sing-box.exe"),
                 File("C:\\Program Files\\Nebula\\sing-box.exe"),
-                File("C:\\Users\\User\\tools\\sing-box.exe"),
+                File(System.getProperty("user.home"), "tools\\sing-box.exe"),
                 File("tools\\sing-box.exe"),
                 File("sing-box.exe")
             )
@@ -93,7 +94,7 @@ class WindowsCoreController(
                 File("app\\resources\\wintun.dll"),
                 File("C:\\Program Files\\Nebula\\resources\\wintun.dll"),
                 File("C:\\Program Files\\Nebula\\wintun.dll"),
-                File("C:\\Users\\User\\tools\\wintun.dll"),
+                File(System.getProperty("user.home"), "tools\\wintun.dll"),
                 File("tools\\wintun.dll"),
                 File("wintun.dll")
             )
@@ -123,6 +124,7 @@ class WindowsCoreController(
     private var childProcess: Process? = null
     private var statsJob: Job? = null
     private val isStopping = AtomicBoolean(false)
+    @Volatile private var lastStartedProfile: ProxyProfile? = null
 
     private val logBufferLock = Any()
     private val logRingBuffer = ArrayDeque<String>(120)
@@ -182,8 +184,10 @@ class WindowsCoreController(
                 tempCheckFile.delete()
             }
 
-            // 2. Write verified config to working directory
+            // 2. Write verified config to working directory with restricted owner-only permissions
             activeConfigFile.writeText(configJson)
+            restrictFileToOwner(activeConfigFile)
+            lastStartedProfile = profile
 
             // 3. Determine if running in System Proxy Mode or TUN Mode
             val isTun = configJson.contains("\"type\": \"tun\"") || configJson.contains("\"type\":\"tun\"")
@@ -234,6 +238,7 @@ class WindowsCoreController(
                 if (!isTun) {
                     systemProxy.disableProxy()
                 }
+                scrubAndDeleteFile(activeConfigFile)
                 sessionFile.delete()
                 throw IllegalStateException("sing-box process exited immediately with code $exit:\n$logs")
             }
@@ -245,6 +250,7 @@ class WindowsCoreController(
                     if (!isTun) {
                         systemProxy.disableProxy()
                     }
+                    scrubAndDeleteFile(activeConfigFile)
                     sessionFile.delete()
                     _connectionState.value = ConnectionState.Failed(
                         "Connection terminated unexpectedly (code ${deadProc.exitValue()})"
@@ -280,8 +286,9 @@ class WindowsCoreController(
             }
             childProcess = null
 
-            // Clean up system proxy and session lock
+            // Clean up system proxy, active config secrets, and session lock
             systemProxy.disableProxy()
+            scrubAndDeleteFile(activeConfigFile)
             sessionFile.delete()
 
             _connectionState.value = ConnectionState.Disconnected
@@ -312,10 +319,10 @@ class WindowsCoreController(
                 tempCheckFile.delete()
             }
 
-            // Stop current process and restart
-            val currentProfile = ProxyProfile(
+            // Stop current process and restart preserving active profile metadata
+            val currentProfile = lastStartedProfile ?: ProxyProfile(
                 id = "reloaded",
-                name = "Reloaded",
+                name = "Nebula",
                 protocol = app.nebula.vpn.core.model.ProtocolType.VLESS,
                 server = "127.0.0.1",
                 port = 443,
@@ -341,6 +348,9 @@ class WindowsCoreController(
                     conn.connectTimeout = 800
                     conn.readTimeout = 800
                     conn.requestMethod = "GET"
+                    if (clashApiSecret.isNotBlank()) {
+                        conn.setRequestProperty("Authorization", "Bearer $clashApiSecret")
+                    }
 
                     if (conn.responseCode == 200) {
                         val body = conn.inputStream.bufferedReader().readText()
@@ -394,15 +404,42 @@ class WindowsCoreController(
                 if (lock != null && lock.pid > 0) {
                     ProcessHandle.of(lock.pid).ifPresent { handle ->
                         try {
-                            handle.destroyForcibly()
+                            val cmd = handle.info().command().orElse("")
+                            if (cmd.contains("sing-box", ignoreCase = true)) {
+                                handle.destroyForcibly()
+                            }
                         } catch (_: Exception) {}
                     }
                 }
                 sessionFile.delete()
             }
+            scrubAndDeleteFile(activeConfigFile)
             systemProxy.cleanupStaleState()
         } catch (e: Exception) {
             System.err.println("Warning: Error during stale session cleanup: ${e.message}")
+        }
+    }
+
+    private fun restrictFileToOwner(file: File) {
+        try {
+            file.setReadable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(false, false)
+            file.setWritable(true, true)
+        } catch (_: Exception) {}
+    }
+
+    private fun scrubAndDeleteFile(file: File) {
+        try {
+            if (file.exists() && file.isFile) {
+                val len = file.length().coerceAtMost(256 * 1024L).toInt()
+                if (len > 0) {
+                    file.writeBytes(ByteArray(len))
+                }
+                file.delete()
+            }
+        } catch (_: Exception) {
+            runCatching { file.delete() }
         }
     }
 }

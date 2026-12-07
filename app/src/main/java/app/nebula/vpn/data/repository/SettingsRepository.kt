@@ -1,6 +1,5 @@
 package app.nebula.vpn.data.repository
 
-import app.nebula.vpn.core.engine.EngineType
 import app.nebula.vpn.core.model.AppRoutingMode
 import app.nebula.vpn.data.datastore.SettingsDataStore
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +17,7 @@ class SettingsRepository @Inject constructor(
     val remoteDnsUrl: Flow<String> = dataStore.remoteDnsUrl
     val fakeDnsEnabled: Flow<Boolean> = dataStore.fakeDnsEnabled
     val bypassLan: Flow<Boolean> = dataStore.bypassLan
+    val localPortMixedInbound: Flow<Int?> = dataStore.localPortMixedInbound
     val languageCode: Flow<String> = dataStore.languageCode
     val biometricLockEnabled: Flow<Boolean> = dataStore.biometricLockEnabled
     val flagSecureEnabled: Flow<Boolean> = dataStore.flagSecureEnabled
@@ -29,11 +29,18 @@ class SettingsRepository @Inject constructor(
     val blockQuic: Flow<Boolean> = dataStore.blockQuic
     val powerProfile: Flow<String> = dataStore.powerProfile
     val showSpeedInNotification: Flow<Boolean> = dataStore.showSpeedInNotification
-    val activeEngine: Flow<EngineType> = dataStore.activeEngine
-    val torBridgeType: Flow<String> = dataStore.torBridgeType
-    val torCustomBridges: Flow<String> = dataStore.torCustomBridges
-    val torCarrierEnabled: Flow<Boolean> = dataStore.torCarrierEnabled
-    val torCarrierProfileId: Flow<String?> = dataStore.torCarrierProfileId
+    val allowBypass: Flow<Boolean> = dataStore.allowBypass
+    val bindUnderlyingNetworks: Flow<Boolean> = dataStore.bindUnderlyingNetworks
+    val isMetered: Flow<Boolean> = dataStore.isMetered
+    val protectWearable: Flow<Boolean> = dataStore.protectWearable
+    val lanSharingEnabled: Flow<Boolean> = dataStore.lanSharingEnabled
+    val lanSharingPort: Flow<Int> = dataStore.lanSharingPort
+    val lanSharingPassword: Flow<String> = dataStore.lanSharingPassword
+    val ipv6Mode: Flow<String> = dataStore.ipv6Mode
+    val autoSelectMode: Flow<String> = dataStore.autoSelectMode
+    val tlsFragmentEnabled: Flow<Boolean> = dataStore.tlsFragmentEnabled
+    val clashApiEnabled: Flow<Boolean> = dataStore.clashApiEnabled
+    val subscriptionAutoUpdateHours: Flow<Int> = dataStore.subscriptionAutoUpdateHours
 
     suspend fun setSelectedProfileId(id: String?) = dataStore.setSelectedProfileId(id)
     suspend fun setRoutingMode(mode: AppRoutingMode) = dataStore.setRoutingMode(mode)
@@ -42,6 +49,7 @@ class SettingsRepository @Inject constructor(
     suspend fun setRemoteDnsUrl(url: String) = dataStore.setRemoteDnsUrl(url)
     suspend fun setFakeDnsEnabled(enabled: Boolean) = dataStore.setFakeDnsEnabled(enabled)
     suspend fun setBypassLan(enabled: Boolean) = dataStore.setBypassLan(enabled)
+    suspend fun setLocalPortMixedInbound(port: Int?) = dataStore.setLocalPortMixedInbound(port)
     suspend fun setLanguageCode(code: String) = dataStore.setLanguageCode(code)
     suspend fun setBiometricLockEnabled(enabled: Boolean) = dataStore.setBiometricLockEnabled(enabled)
     suspend fun setFlagSecureEnabled(enabled: Boolean) = dataStore.setFlagSecureEnabled(enabled)
@@ -53,10 +61,17 @@ class SettingsRepository @Inject constructor(
     suspend fun setBlockQuic(enabled: Boolean) = dataStore.setBlockQuic(enabled)
     suspend fun setPowerProfile(profile: String) = dataStore.setPowerProfile(profile)
     suspend fun setShowSpeedInNotification(enabled: Boolean) = dataStore.setShowSpeedInNotification(enabled)
-    suspend fun setActiveEngine(engine: EngineType) = dataStore.setActiveEngine(engine)
-    suspend fun setTorBridgeType(type: String) = dataStore.setTorBridgeType(type)
-    suspend fun setTorCustomBridges(bridges: String) = dataStore.setTorCustomBridges(bridges)
-    suspend fun setTorCarrierEnabled(enabled: Boolean) = dataStore.setTorCarrierEnabled(enabled)
-    suspend fun setTorCarrierProfileId(id: String?) = dataStore.setTorCarrierProfileId(id)
+    suspend fun setAllowBypass(enabled: Boolean) = dataStore.setAllowBypass(enabled)
+    suspend fun setBindUnderlyingNetworks(enabled: Boolean) = dataStore.setBindUnderlyingNetworks(enabled)
+    suspend fun setIsMetered(metered: Boolean) = dataStore.setIsMetered(metered)
+    suspend fun setProtectWearable(protect: Boolean) = dataStore.setProtectWearable(protect)
+    suspend fun setLanSharingEnabled(enabled: Boolean) = dataStore.setLanSharingEnabled(enabled)
+    suspend fun setLanSharingPort(port: Int) = dataStore.setLanSharingPort(port)
+    suspend fun setLanSharingPassword(password: String) = dataStore.setLanSharingPassword(password)
+    suspend fun setIpv6Mode(mode: String) = dataStore.setIpv6Mode(mode)
+    suspend fun setAutoSelectMode(mode: String) = dataStore.setAutoSelectMode(mode)
+    suspend fun setTlsFragmentEnabled(enabled: Boolean) = dataStore.setTlsFragmentEnabled(enabled)
+    suspend fun setClashApiEnabled(enabled: Boolean) = dataStore.setClashApiEnabled(enabled)
+    suspend fun setSubscriptionAutoUpdateHours(hours: Int) = dataStore.setSubscriptionAutoUpdateHours(hours)
     suspend fun clearAll() = dataStore.clearAll()
 }

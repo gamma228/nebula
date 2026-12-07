@@ -97,4 +97,35 @@ class SplitTunnelApplierTest {
 
         assertEquals(listOf("app.nebula.vpn"), result.appliedPackages)
     }
+
+    @Test
+    fun testForwardAppsWithWearableProtectionIncludesCompanionServices() {
+        val builder = mockk<VpnService.Builder>(relaxed = true)
+        val pm = mockk<PackageManager>()
+        every { pm.getPackageInfo(any<String>(), any<Int>()) } answers {
+            val pkg = firstArg<String>()
+            if (pkg in listOf("org.telegram.messenger", "com.google.android.gms", "com.samsung.accessory")) {
+                PackageInfo()
+            } else {
+                throw PackageManager.NameNotFoundException()
+            }
+        }
+
+        val result = SplitTunnelApplier.apply(
+            builder = builder,
+            packageManager = pm,
+            ownPackageName = "app.nebula.vpn",
+            mode = AppRoutingMode.FORWARD_APPS,
+            targetPackages = listOf("org.telegram.messenger"),
+            protectWearableServices = true
+        )
+
+        verify(exactly = 1) { builder.addAllowedApplication("org.telegram.messenger") }
+        verify(exactly = 1) { builder.addAllowedApplication("com.google.android.gms") }
+        verify(exactly = 1) { builder.addAllowedApplication("com.samsung.accessory") }
+
+        assertTrue(result.appliedPackages.contains("org.telegram.messenger"))
+        assertTrue(result.appliedPackages.contains("com.google.android.gms"))
+        assertTrue(result.appliedPackages.contains("com.samsung.accessory"))
+    }
 }

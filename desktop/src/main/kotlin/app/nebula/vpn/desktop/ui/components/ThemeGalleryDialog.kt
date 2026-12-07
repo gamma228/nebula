@@ -45,7 +45,10 @@ fun ThemeGalleryDialog(
         Card(
             modifier = Modifier.width(720.dp).height(560.dp),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
         ) {
             Column(modifier = Modifier.padding(24.dp).fillMaxSize()) {
                 // Header

@@ -15,4 +15,5 @@ interface ProxyCore {
     suspend fun reloadConfig(configJson: String)
     fun setScreenInteractive(isInteractive: Boolean)
     fun getRecentLogs(limit: Int = 100): List<String> = emptyList()
+    fun setAppTrafficTracker(tracker: app.nebula.vpn.core.diagnostics.AppTrafficTracker?) {}
 }

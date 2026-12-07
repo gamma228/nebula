@@ -3,8 +3,10 @@ package app.nebula.vpn.ui.routing
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
+import android.util.LruCache
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.nebula.vpn.core.demo.DemoModeManager
 import app.nebula.vpn.core.model.AppRoutingMode
 import app.nebula.vpn.core.model.RoutingRule
 import app.nebula.vpn.core.model.RuleAction
@@ -54,7 +56,8 @@ data class RouteTraceOutput(
 class RoutingViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settingsRepository: SettingsRepository,
-    private val routingRepository: RoutingRepository
+    private val routingRepository: RoutingRepository,
+    private val demoModeManager: DemoModeManager
 ) : ViewModel() {
 
     val routingMode: StateFlow<AppRoutingMode> = settingsRepository.routingMode.stateIn(
@@ -63,14 +66,32 @@ class RoutingViewModel @Inject constructor(
         AppRoutingMode.GLOBAL
     )
 
-    val customRules: StateFlow<List<RoutingRule>> = routingRepository.allRules.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        emptyList()
-    )
+    val customRules: StateFlow<List<RoutingRule>> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.rules,
+        routingRepository.allRules
+    ) { isDemo, demoRules, realRules ->
+        if (isDemo) demoRules else realRules
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _installedApps = MutableStateFlow<List<AppInfoItem>>(emptyList())
     val installedApps: StateFlow<List<AppInfoItem>> = _installedApps.asStateFlow()
+
+    private val _isLoadingApps = MutableStateFlow(true)
+    val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
+
+    private val appIconCache = LruCache<String, Drawable>(64)
+
+    suspend fun loadAppIconLazy(packageName: String): Drawable? = withContext(Dispatchers.IO) {
+        appIconCache.get(packageName)?.let { return@withContext it }
+        try {
+            val icon = context.packageManager.getApplicationIcon(packageName)
+            appIconCache.put(packageName, icon)
+            icon
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private val _searchFilter = MutableStateFlow("")
     val searchFilter: StateFlow<String> = _searchFilter.asStateFlow()
@@ -207,6 +228,7 @@ class RoutingViewModel @Inject constructor(
     }
 
     fun toggleRule(id: String) {
+        if (demoModeManager.isDemoMode.value) return
         viewModelScope.launch {
             val rule = customRules.value.find { it.id == id } ?: return@launch
             val updated = rule.copy(isEnabled = !rule.isEnabled)
@@ -215,6 +237,7 @@ class RoutingViewModel @Inject constructor(
     }
 
     fun deleteRuleWithUndo(rule: RoutingRule) {
+        if (demoModeManager.isDemoMode.value) return
         viewModelScope.launch {
             _recentlyDeletedRules.clear()
             _recentlyDeletedRules.add(rule)
@@ -223,6 +246,7 @@ class RoutingViewModel @Inject constructor(
     }
 
     fun undoLastDelete() {
+        if (demoModeManager.isDemoMode.value) return
         if (_recentlyDeletedRules.isEmpty()) return
         viewModelScope.launch {
             routingRepository.saveRules(_recentlyDeletedRules.toList())
@@ -230,7 +254,15 @@ class RoutingViewModel @Inject constructor(
         }
     }
 
+    fun updateRule(updated: RoutingRule) {
+        if (demoModeManager.isDemoMode.value) return
+        viewModelScope.launch {
+            routingRepository.saveRule(updated.copy(value = updated.value.trim()))
+        }
+    }
+
     fun addRule(type: RuleType, value: String, action: RuleAction) {
+        if (demoModeManager.isDemoMode.value) return
         viewModelScope.launch {
             val current = customRules.value
             val newRule = RoutingRule(
@@ -246,6 +278,7 @@ class RoutingViewModel @Inject constructor(
     }
 
     fun importSmartRules(rawText: String, defaultAction: RuleAction): Int {
+        if (demoModeManager.isDemoMode.value) return 0
         val result = SmartRuleParser.parse(rawText, defaultAction, startPriority = customRules.value.size)
         if (result.rules.isNotEmpty()) {
             viewModelScope.launch {
@@ -256,6 +289,7 @@ class RoutingViewModel @Inject constructor(
     }
 
     fun reorderRules(fromIndex: Int, toIndex: Int) {
+        if (demoModeManager.isDemoMode.value) return
         viewModelScope.launch {
             val list = customRules.value.toMutableList()
             if (fromIndex in list.indices && toIndex in list.indices) {
@@ -268,7 +302,7 @@ class RoutingViewModel @Inject constructor(
 
     fun toggleAppSelection(packageName: String) {
         viewModelScope.launch {
-            val currentSelected = settingsRepository.targetPackages.stateIn(viewModelScope).value.toMutableSet()
+            val currentSelected = settingsRepository.targetPackages.first().toMutableSet()
             if (currentSelected.contains(packageName)) {
                 currentSelected.remove(packageName)
             } else {
@@ -296,7 +330,7 @@ class RoutingViewModel @Inject constructor(
 
     fun invertAppsSelection() {
         viewModelScope.launch {
-            val currentSelected = settingsRepository.targetPackages.stateIn(viewModelScope).value
+            val currentSelected = settingsRepository.targetPackages.first()
             val inverted = _installedApps.value.map { it.packageName }.filter { !currentSelected.contains(it) }.toSet()
             settingsRepository.setTargetPackages(inverted)
             updateAppSelectionState(inverted)
@@ -408,6 +442,7 @@ class RoutingViewModel @Inject constructor(
 
     private fun loadInstalledApps() {
         viewModelScope.launch(Dispatchers.IO) {
+            _isLoadingApps.value = true
             try {
                 val pm = context.packageManager
                 val intent = Intent(Intent.ACTION_MAIN, null).apply {
@@ -415,15 +450,16 @@ class RoutingViewModel @Inject constructor(
                 }
                 val resolveInfos = try {
                     pm.queryIntentActivities(intent, 0)
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     emptyList()
                 }
                 val selectedPackages = try {
                     settingsRepository.targetPackages.first()
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     emptySet()
                 }
 
+                // Defer icon decoding to lazy per-row loading (appIconCache) to avoid startup RAM spikes
                 val apps = resolveInfos.mapNotNull { ri ->
                     val pkgName = ri.activityInfo?.packageName ?: return@mapNotNull null
                     if (pkgName == context.packageName) null
@@ -433,15 +469,10 @@ class RoutingViewModel @Inject constructor(
                         } catch (_: Exception) {
                             pkgName
                         }
-                        val icon = try {
-                            ri.loadIcon(pm)
-                        } catch (_: Exception) {
-                            null
-                        }
                         AppInfoItem(
                             packageName = pkgName,
                             appName = label,
-                            icon = icon,
+                            icon = null,
                             isSelected = selectedPackages.contains(pkgName)
                         )
                     }
@@ -452,6 +483,8 @@ class RoutingViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 android.util.Log.e("RoutingViewModel", "Failed to load installed apps: ${e.message}", e)
+            } finally {
+                _isLoadingApps.value = false
             }
         }
     }

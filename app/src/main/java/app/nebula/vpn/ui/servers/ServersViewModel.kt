@@ -1,7 +1,11 @@
 package app.nebula.vpn.ui.servers
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.nebula.vpn.R
+import app.nebula.vpn.core.demo.DemoModeManager
+import app.nebula.vpn.core.demo.DemoScenario
 import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.Result
 import app.nebula.vpn.core.parser.LinkParser
@@ -37,7 +41,8 @@ class ServersViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val vpnRepository: VpnRepository,
     private val pingTester: PingTester,
-    private val latencyTester: LatencyTester
+    private val latencyTester: LatencyTester,
+    private val demoModeManager: DemoModeManager
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -94,6 +99,15 @@ class ServersViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            settingsRepository.pingMode.collect { mode ->
+                _probeMethod.value = when (mode.uppercase()) {
+                    "HTTP" -> ProbeMethod.HTTP_GET
+                    "TLS" -> ProbeMethod.TLS_HANDSHAKE
+                    else -> ProbeMethod.TCP_HANDSHAKE
+                }
+            }
+        }
+        viewModelScope.launch {
             var wasRunning = false
             latencyTester.progress.collect { progress ->
                 if (wasRunning && !progress.isRunning) {
@@ -119,29 +133,53 @@ class ServersViewModel @Inject constructor(
         }
     }
 
+    sealed interface ServerStatusNotice {
+        data class Res(val resId: Int, val arg: Any? = null) : ServerStatusNotice
+        data class SubError(val error: Throwable) : ServerStatusNotice
+        data class Raw(val message: String) : ServerStatusNotice
+    }
+
     private val _isImporting = MutableStateFlow(false)
-    val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
+    val isImporting: StateFlow<Boolean> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.scenario,
+        _isImporting
+    ) { isDemo, scen, realImporting ->
+        if (isDemo && scen == DemoScenario.LOADING) true else realImporting
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    private val _importStatusMessage = MutableStateFlow<String?>(null)
-    val importStatusMessage: StateFlow<String?> = _importStatusMessage.asStateFlow()
+    private val _statusNotice = MutableStateFlow<ServerStatusNotice?>(null)
+    val statusNotice: StateFlow<ServerStatusNotice?> = _statusNotice.asStateFlow()
 
-    val selectedProfileId: StateFlow<String?> = settingsRepository.selectedProfileId.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        null
-    )
+    val isDemoMode: StateFlow<Boolean> = demoModeManager.isDemoMode
+    val demoScenario: StateFlow<DemoScenario> = demoModeManager.scenario
 
-    val subscriptions: StateFlow<List<SubscriptionEntity>> = subscriptionRepository.allSubscriptions.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        emptyList()
-    )
+    private val _multiSelectedIds = MutableStateFlow<Set<String>>(emptySet())
+    val multiSelectedIds: StateFlow<Set<String>> = _multiSelectedIds.asStateFlow()
 
-    val allProfiles: StateFlow<List<ProxyProfile>> = profileRepository.allProfiles.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        emptyList()
-    )
+    val selectedProfileId: StateFlow<String?> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.selectedProfileId,
+        settingsRepository.selectedProfileId
+    ) { isDemo, demoId, realId ->
+        if (isDemo) demoId else realId
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val subscriptions: StateFlow<List<SubscriptionEntity>> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.subscriptions,
+        subscriptionRepository.allSubscriptions
+    ) { isDemo, demoSubs, realSubs ->
+        if (isDemo) demoSubs else realSubs
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allProfiles: StateFlow<List<ProxyProfile>> = combine(
+        demoModeManager.isDemoMode,
+        demoModeManager.profiles,
+        profileRepository.allProfiles
+    ) { isDemo, demoList, realList ->
+        if (isDemo) demoList else realList
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private data class FilterParams(
         val query: String,
@@ -151,7 +189,7 @@ class ServersViewModel @Inject constructor(
     )
 
     private val profilesWithLivePing: Flow<List<ProxyProfile>> = combine(
-        profileRepository.allProfiles,
+        allProfiles,
         _livePingResults
     ) { all, livePings ->
         all.map { p ->
@@ -194,6 +232,11 @@ class ServersViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun pingAllProfiles() {
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.simulatePingInDemo()
+            _statusNotice.value = ServerStatusNotice.Res(R.string.servers_ping_done_toast, allProfiles.value.size)
+            return
+        }
         if (latencyProgress.value.isRunning) return
         val profiles = allProfiles.value
         if (profiles.isEmpty()) return
@@ -201,7 +244,7 @@ class ServersViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 latencyTester.testBatch(profiles, _probeMethod.value)
-                _importStatusMessage.value = "Проверка задержки завершена (${profiles.size} серверов)"
+                _statusNotice.value = ServerStatusNotice.Res(R.string.servers_ping_done_toast, profiles.size)
             } finally {
                 _isPingingAll.value = false
             }
@@ -209,6 +252,11 @@ class ServersViewModel @Inject constructor(
     }
 
     fun pingSubscriptionProfiles(subscriptionId: String) {
+        if (demoModeManager.isDemoMode.value) {
+            val ids = allProfiles.value.filter { it.subscriptionId == subscriptionId }.map { it.id }.toSet()
+            demoModeManager.simulatePingInDemo(ids)
+            return
+        }
         if (latencyProgress.value.isRunning) return
         val subsProfiles = allProfiles.value.filter { it.subscriptionId == subscriptionId }
         if (subsProfiles.isEmpty()) return
@@ -216,7 +264,7 @@ class ServersViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 latencyTester.testBatch(subsProfiles, _probeMethod.value)
-                _importStatusMessage.value = "Проверка серверов подписки завершена (${subsProfiles.size} серверов)"
+                _statusNotice.value = ServerStatusNotice.Res(R.string.servers_ping_done_toast, subsProfiles.size)
             } finally {
                 _pingingSubscriptionId.value = null
             }
@@ -224,6 +272,10 @@ class ServersViewModel @Inject constructor(
     }
 
     fun pingSingleProfile(profileId: String) {
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.simulatePingInDemo(setOf(profileId))
+            return
+        }
         if (latencyProgress.value.isRunning) return
         val profile = allProfiles.value.firstOrNull { it.id == profileId } ?: return
         _pingingProfileId.value = profileId
@@ -260,6 +312,10 @@ class ServersViewModel @Inject constructor(
     }
 
     fun selectProfile(id: String) {
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.selectProfileInDemo(id)
+            return
+        }
         viewModelScope.launch {
             settingsRepository.setSelectedProfileId(id)
             if (vpnRepository.connectionState.value is app.nebula.vpn.core.model.ConnectionState.Connected) {
@@ -269,36 +325,102 @@ class ServersViewModel @Inject constructor(
     }
 
     fun toggleFavorite(id: String) {
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.toggleFavoriteInDemo(id)
+            return
+        }
         viewModelScope.launch {
             profileRepository.toggleFavorite(id)
         }
     }
 
+    fun toggleMultiSelect(id: String) {
+        val current = _multiSelectedIds.value.toMutableSet()
+        if (!current.add(id)) current.remove(id)
+        _multiSelectedIds.value = current
+    }
+
+    fun clearMultiSelect() {
+        _multiSelectedIds.value = emptySet()
+    }
+
+    fun deleteMultiSelected() {
+        val selected = _multiSelectedIds.value
+        if (selected.isEmpty()) return
+        if (demoModeManager.isDemoMode.value) {
+            _statusNotice.value = ServerStatusNotice.Res(R.string.servers_demo_no_edit)
+            return
+        }
+        viewModelScope.launch {
+            selected.forEach { profileRepository.deleteProfile(it) }
+            clearMultiSelect()
+        }
+    }
+
+    fun pingMultiSelected() {
+        val selected = _multiSelectedIds.value
+        if (selected.isEmpty()) return
+        if (demoModeManager.isDemoMode.value) {
+            demoModeManager.simulatePingInDemo(selected)
+            clearMultiSelect()
+            return
+        }
+        if (latencyProgress.value.isRunning) return
+        val targets = allProfiles.value.filter { it.id in selected }
+        if (targets.isEmpty()) return
+        _isPingingAll.value = true
+        viewModelScope.launch {
+            try {
+                latencyTester.testBatch(targets, _probeMethod.value)
+                _statusNotice.value = ServerStatusNotice.Res(R.string.servers_ping_done_toast, targets.size)
+            } finally {
+                _isPingingAll.value = false
+                clearMultiSelect()
+            }
+        }
+    }
+
     fun deleteProfile(id: String) {
+        if (demoModeManager.isDemoMode.value) {
+            _statusNotice.value = ServerStatusNotice.Res(R.string.servers_demo_no_edit)
+            return
+        }
         viewModelScope.launch {
             profileRepository.deleteProfile(id)
         }
     }
 
     fun deleteSubscription(id: String) {
+        if (demoModeManager.isDemoMode.value) {
+            _statusNotice.value = ServerStatusNotice.Res(R.string.servers_demo_no_edit)
+            return
+        }
         viewModelScope.launch {
             subscriptionRepository.deleteSubscription(id)
         }
     }
 
     fun refreshSubscription(id: String) {
+        if (demoModeManager.isDemoMode.value) {
+            _statusNotice.value = ServerStatusNotice.Res(R.string.servers_sub_updated_toast)
+            return
+        }
         viewModelScope.launch {
             _isImporting.value = true
             val result = subscriptionRepository.refreshSubscription(id)
             _isImporting.value = false
-            when (result) {
-                is Result.Success -> _importStatusMessage.value = "Подписка успешно обновлена"
-                is Result.Error -> _importStatusMessage.value = "Ошибка: ${result.exception.message}"
+            _statusNotice.value = when (result) {
+                is Result.Success -> ServerStatusNotice.Res(R.string.servers_sub_updated_toast)
+                is Result.Error -> ServerStatusNotice.SubError(result.exception)
             }
         }
     }
 
     fun refreshAllSubscriptions() {
+        if (demoModeManager.isDemoMode.value) {
+            _statusNotice.value = ServerStatusNotice.Res(R.string.servers_all_subs_updated_toast)
+            return
+        }
         viewModelScope.launch {
             _isImporting.value = true
             val subs = subscriptions.value
@@ -306,52 +428,57 @@ class ServersViewModel @Inject constructor(
                 subscriptionRepository.refreshSubscription(sub.id)
             }
             _isImporting.value = false
-            _importStatusMessage.value = "Все подписки обновлены"
+            _statusNotice.value = ServerStatusNotice.Res(R.string.servers_all_subs_updated_toast)
         }
     }
 
-    fun clearStatusMessage() {
-        _importStatusMessage.value = null
+    fun clearStatusNotice() {
+        _statusNotice.value = null
     }
 
-    fun importContent(raw: String, onComplete: (Boolean, String) -> Unit) {
+    fun importContent(
+        raw: String,
+        uiContext: Context,
+        onComplete: (Boolean, String) -> Unit
+    ) {
+        if (demoModeManager.isDemoMode.value) {
+            onComplete(false, uiContext.getString(R.string.servers_demo_no_edit))
+            return
+        }
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) {
-            onComplete(false, "Пустая ссылка или данные")
+            onComplete(false, uiContext.getString(R.string.servers_empty_input_err))
             return
         }
 
         viewModelScope.launch {
             _isImporting.value = true
 
-            // 1. Check if it's an HTTP/HTTPS Subscription URL
             if (trimmed.startsWith("http://", ignoreCase = true) ||
                 trimmed.startsWith("https://", ignoreCase = true)
             ) {
                 when (val result = subscriptionRepository.addSubscription(trimmed)) {
                     is Result.Success -> {
                         _isImporting.value = false
-                        onComplete(true, "Подписка успешно загружена: ${result.data.title}")
+                        onComplete(true, uiContext.getString(R.string.import_subscription_added, result.data.title))
                     }
                     is Result.Error -> {
                         _isImporting.value = false
-                        onComplete(false, "Не удалось загрузить подписку: ${result.exception.message}")
+                        onComplete(false, SubscriptionErrorFormatter.formatError(uiContext, result.exception))
                     }
                 }
                 return@launch
             }
 
-            // 2. Check if it's a single proxy link (vless://, vmess://, etc.)
             val singleParsed = LinkParser.parse(trimmed)
             if (singleParsed is Result.Success) {
                 profileRepository.saveProfile(singleParsed.data)
                 settingsRepository.setSelectedProfileId(singleParsed.data.id)
                 _isImporting.value = false
-                onComplete(true, "Сервер добавлен: ${singleParsed.data.name}")
+                onComplete(true, uiContext.getString(R.string.servers_single_added_toast, singleParsed.data.name))
                 return@launch
             }
 
-            // 3. Try decoding as subscription content (base64 or YAML)
             when (val subResult = SubscriptionDecoder.decode(trimmed)) {
                 is Result.Success -> {
                     profileRepository.saveProfiles(subResult.data.profiles)
@@ -359,11 +486,11 @@ class ServersViewModel @Inject constructor(
                         settingsRepository.setSelectedProfileId(subResult.data.profiles.first().id)
                     }
                     _isImporting.value = false
-                    onComplete(true, "Импортировано серверов: ${subResult.data.profiles.size}")
+                    onComplete(true, uiContext.getString(R.string.servers_batch_added_toast, subResult.data.profiles.size))
                 }
                 is Result.Error -> {
                     _isImporting.value = false
-                    onComplete(false, "Не удалось распознать формат ссылки или данных")
+                    onComplete(false, uiContext.getString(R.string.servers_unrecognized_err))
                 }
             }
         }

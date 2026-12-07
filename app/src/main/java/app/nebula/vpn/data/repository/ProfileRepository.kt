@@ -5,6 +5,7 @@ import app.nebula.vpn.core.model.ProtocolType
 import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.TlsConfig
 import app.nebula.vpn.core.model.TransportConfig
+import app.nebula.vpn.core.model.WireGuardConfig
 import app.nebula.vpn.data.database.dao.ProfileDao
 import app.nebula.vpn.data.database.entity.ProfileEntity
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +41,10 @@ class ProfileRepository @Inject constructor(
         res = 31 * res + (subscriptionId?.hashCode() ?: 0)
         res = 31 * res + packetEncoding.hashCode()
         res = 31 * res + headerType.hashCode()
+        res = 31 * res + wireGuardJson.hashCode()
+        res = 31 * res + obfsPassword.hashCode()
+        res = 31 * res + upMbps
+        res = 31 * res + downMbps
         return res
     }
 
@@ -111,27 +116,42 @@ class ProfileRepository @Inject constructor(
 
     private fun ProfileEntity.toModel(): ProxyProfile {
         val plainSecret = SecretBox.decrypt(encryptedSecret)
-        val tls = try {
+        val rawTls = try {
             json.decodeFromString<TlsConfig>(tlsJson)
         } catch (e: Exception) {
             TlsConfig()
         }
+        val tls = rawTls.copy(realityPublicKey = SecretBox.decrypt(rawTls.realityPublicKey))
         val transport = try {
             json.decodeFromString<TransportConfig>(transportJson)
         } catch (e: Exception) {
             TransportConfig()
         }
+        val rawWireGuard = if (wireGuardJson.isNotBlank()) {
+            try {
+                json.decodeFromString<WireGuardConfig>(wireGuardJson)
+            } catch (_: Exception) {
+                WireGuardConfig()
+            }
+        } else {
+            WireGuardConfig()
+        }
+        val wireGuard = rawWireGuard.copy(preSharedKey = SecretBox.decrypt(rawWireGuard.preSharedKey))
 
         return ProxyProfile(
             id = id,
             name = name,
-            protocol = ProtocolType.valueOf(protocol),
+            protocol = runCatching { ProtocolType.valueOf(protocol) }.getOrDefault(ProtocolType.VLESS),
             server = server,
             port = port,
             authSecret = plainSecret,
             encryption = encryption,
             tls = tls,
             transport = transport,
+            wireGuard = wireGuard,
+            obfsPassword = SecretBox.decrypt(obfsPassword),
+            upMbps = upMbps,
+            downMbps = downMbps,
             packetEncoding = packetEncoding,
             headerType = headerType,
             detour = detour,
@@ -144,6 +164,13 @@ class ProfileRepository @Inject constructor(
 
     private fun ProxyProfile.toEntity(): ProfileEntity {
         val encryptedSecret = SecretBox.encrypt(authSecret)
+        val encryptedTls = tls.copy(realityPublicKey = SecretBox.encrypt(tls.realityPublicKey))
+        val encryptedWg = wireGuard.copy(preSharedKey = SecretBox.encrypt(wireGuard.preSharedKey))
+        val wgJson = if (protocol == ProtocolType.WIREGUARD || wireGuard.peerPublicKey.isNotEmpty() || wireGuard.preSharedKey.isNotEmpty()) {
+            json.encodeToString(WireGuardConfig.serializer(), encryptedWg)
+        } else {
+            ""
+        }
         return ProfileEntity(
             id = id,
             name = name,
@@ -152,7 +179,7 @@ class ProfileRepository @Inject constructor(
             port = port,
             encryptedSecret = encryptedSecret,
             encryption = encryption,
-            tlsJson = json.encodeToString(TlsConfig.serializer(), tls),
+            tlsJson = json.encodeToString(TlsConfig.serializer(), encryptedTls),
             transportJson = json.encodeToString(TransportConfig.serializer(), transport),
             detour = detour,
             subscriptionId = subscriptionId,
@@ -160,7 +187,11 @@ class ProfileRepository @Inject constructor(
             lastPingMs = lastPingMs,
             updatedAt = updatedAt,
             packetEncoding = packetEncoding,
-            headerType = headerType
+            headerType = headerType,
+            wireGuardJson = wgJson,
+            obfsPassword = SecretBox.encrypt(obfsPassword),
+            upMbps = upMbps,
+            downMbps = downMbps
         )
     }
 }

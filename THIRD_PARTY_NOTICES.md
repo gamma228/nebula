@@ -7,7 +7,7 @@ Nebula includes third-party software components licensed under open-source licen
 - License: GNU General Public License v3.0 (GPL-3.0)
 - Repository: https://github.com/SagerNet/sing-box
 
-## 2. Android Jetpack Libraries (Compose, Room, DataStore, CameraX, WorkManager)
+## 2. Android Jetpack Libraries (Core SplashScreen, Compose, Room, DataStore, CameraX, WorkManager)
 - Copyright: (c) The Android Open Source Project
 - License: Apache License 2.0
 - URL: https://developer.android.com/jetpack
@@ -54,4 +54,15 @@ Nebula includes third-party software components licensed under open-source licen
 - Copyright: (c) Heiher <r@heiher.info>
 - License: MIT License
 - Repository: https://github.com/heiher/hev-socks5-tunnel
+
+## 12. Inter Variable Font Family
+- Copyright: (c) 2016-2024 The Inter Project Authors (Rasmus Andersson)
+- License: SIL Open Font License 1.1 (OFL-1.1)
+- Repository: https://github.com/rsms/inter (bundled via Google Fonts `inter[opsz,wght].ttf`)
+
+## 13. JetBrains Mono Variable Font Family
+- Copyright: (c) JetBrains s.r.o.
+- License: SIL Open Font License 1.1 (OFL-1.1)
+- Repository: https://github.com/JetBrains/JetBrainsMono (bundled as `jetbrains_mono_variable.ttf`)
+
 

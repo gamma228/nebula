@@ -4,10 +4,21 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import app.nebula.vpn.data.repository.SettingsRepository
+import app.nebula.vpn.vpn.SubscriptionSyncWorker
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 @HiltAndroidApp
 class NebulaApp : Application() {
+
+    @Inject lateinit var settingsRepository: SettingsRepository
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
         const val VPN_NOTIFICATION_CHANNEL_ID = "nebula_vpn_status"
@@ -28,12 +39,18 @@ class NebulaApp : Application() {
             android.system.Os.setenv("GODEBUG", "madvdontneed=1", true)
         } catch (_: Exception) {}
         createNotificationChannels()
+        appScope.launch {
+            try {
+                val hours = settingsRepository.subscriptionAutoUpdateHours.first()
+                SubscriptionSyncWorker.schedule(this@NebulaApp, hours)
+            } catch (_: Exception) {}
+        }
     }
 
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "VPN Service"
-            val descriptionText = "Displays active VPN connection status and speeds"
+            val name = getString(R.string.notif_channel_vpn_name)
+            val descriptionText = getString(R.string.notif_channel_vpn_desc)
             val importance = NotificationManager.IMPORTANCE_LOW
             val channel = NotificationChannel(VPN_NOTIFICATION_CHANNEL_ID, name, importance).apply {
                 description = descriptionText

@@ -6,36 +6,51 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import app.nebula.vpn.core.builder.AutoSelectMode
 import app.nebula.vpn.core.builder.SingBoxConfigBuilder
+import app.nebula.vpn.core.clash.ActiveConnection
+import app.nebula.vpn.core.clash.ClashApiClient
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.Result
+import app.nebula.vpn.core.model.RoutingRule
 import app.nebula.vpn.core.model.RuleAction
 import app.nebula.vpn.core.model.RuleType
-import app.nebula.vpn.core.model.RoutingRule
-import app.nebula.vpn.core.model.ThemeMode
 import app.nebula.vpn.core.model.SurfaceStyle
+import app.nebula.vpn.core.model.ThemeMode
+import app.nebula.vpn.core.parser.ClashYamlParser
 import app.nebula.vpn.core.parser.LinkParser
+import app.nebula.vpn.core.parser.SingBoxJsonParser
+import app.nebula.vpn.core.parser.SubscriptionDecoder
 import app.nebula.vpn.core.parser.SubscriptionFetcher
 import app.nebula.vpn.core.proxy.DefaultLatencyProbe
 import app.nebula.vpn.core.proxy.DefaultLatencyTester
+import app.nebula.vpn.core.proxy.ProbeMethod
+import app.nebula.vpn.core.proxy.ProfileValidationResult
+import app.nebula.vpn.core.proxy.ProxyProfileValidator
 import app.nebula.vpn.core.proxy.ServerTestState
-import app.nebula.vpn.core.storage.DesktopSettings
+import app.nebula.vpn.core.storage.BackupManager
 import app.nebula.vpn.core.storage.DesktopStorageRepository
+import app.nebula.vpn.core.storage.DesktopSubscription
+import app.nebula.vpn.core.storage.NebulaBackupPayload
 import app.nebula.vpn.core.windows.WindowsCoreController
 import app.nebula.vpn.core.windows.WindowsSystemIntegration
 import app.nebula.vpn.desktop.i18n.AppLanguage
 import app.nebula.vpn.desktop.theme.DesktopThemePreset
+import app.nebula.vpn.desktop.theme.NebulaThemePack
 import app.nebula.vpn.desktop.ui.components.SpeedSample
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.Image
 import java.io.File
+import java.security.SecureRandom
 import java.util.UUID
 
 enum class NavScreen {
@@ -53,6 +68,17 @@ data class AppPreset(
     val iconDescription: String
 )
 
+data class ExitIpSnapshot(
+    val ip: String,
+    val country: String = "",
+    val countryCode: String = "",
+    val city: String = "",
+    val isp: String = "",
+    val http204Ms: Long? = null,
+    val viaTunnel: Boolean = false,
+    val error: String? = null
+)
+
 class DesktopAppState(
     val workingDir: File = WindowsCoreController.resolveDefaultWorkingDir()
 ) {
@@ -61,34 +87,59 @@ class DesktopAppState(
     val controller = WindowsCoreController(workingDir = workingDir)
     val integration = WindowsSystemIntegration()
 
+    private var clashApiSecret: String = generateSecret()
+
     var currentScreen by mutableStateOf(NavScreen.HOME)
+    var settingsTabIndex by mutableStateOf(0)
     var currentLanguage by mutableStateOf(AppLanguage.RU)
     var currentThemeMode by mutableStateOf(ThemeMode.DARK)
     var currentThemePreset by mutableStateOf(DesktopThemePreset.EMERALD_CYBER)
-    var surfaceStyle by mutableStateOf(SurfaceStyle.SOLID)
+    var surfaceStyle by mutableStateOf(SurfaceStyle.GLASS)
     var isAlwaysOnTop by mutableStateOf(false)
+    var isMiniMode by mutableStateOf(false)
+    var globalHotkeysEnabled by mutableStateOf(true)
+    var autoConnectOnLaunch by mutableStateOf(false)
+    var autoUpdateSubscriptionHours by mutableStateOf(24)
+    var lanSharingEnabled by mutableStateOf(false)
+    var lanSharingPort by mutableStateOf(2081)
+    var lanSharingPassword by mutableStateOf("")
+    var connectedSinceEpochMs by mutableStateOf<Long?>(null)
+    var exitIpInfo by mutableStateOf<ExitIpSnapshot?>(null)
+    var isCheckingExitIp by mutableStateOf(false)
+    private var autoConnectTriggered = false
     var customAccentHex by mutableStateOf("#00D084")
     var backgroundImagePath by mutableStateOf<String?>(null)
-    var backgroundDimAlpha by mutableStateOf(0.35f)
+    var backgroundDimAlpha by mutableStateOf(0.45f)
     var wallpaperBitmap by mutableStateOf<ImageBitmap?>(null)
 
     var connectionMode by mutableStateOf("SYSTEM_PROXY") // "SYSTEM_PROXY" or "TUN"
+    var autoSelectMode by mutableStateOf(AutoSelectMode.SINGLE)
+    var probeMethod by mutableStateOf(ProbeMethod.TCP_HANDSHAKE)
     var killSwitchEnabled by mutableStateOf(false)
     var tunMtu by mutableStateOf(1400)
+    var mixedInboundPort by mutableStateOf(2080)
+    var clashApiPort by mutableStateOf(9090)
     var remoteDnsUrl by mutableStateOf("https://1.1.1.1/dns-query")
     var autostartEnabled by mutableStateOf(false)
     var autostartMinimized by mutableStateOf(false)
     var closeToTray by mutableStateOf(true)
 
-    // Anti-Censorship & Incy Anti-DPI Features
+    // Anti-DPI & Network Controls
     var blockQuic by mutableStateOf(true)
     var fragmentEnabled by mutableStateOf(true)
     var sniSpoofPreset by mutableStateOf("rutube.ru")
     var fakeDnsEnabled by mutableStateOf(true)
     var disableIpv6 by mutableStateOf(true)
 
+    var lastError by mutableStateOf<String?>(null)
+    var isRefreshingSubscriptions by mutableStateOf(false)
+    var logsRevision by mutableStateOf(0)
+
     private val _profiles = MutableStateFlow<List<ProxyProfile>>(emptyList())
     val profiles = _profiles.asStateFlow()
+
+    private val _subscriptions = MutableStateFlow<List<DesktopSubscription>>(emptyList())
+    val subscriptions = _subscriptions.asStateFlow()
 
     private val _selectedProfile = MutableStateFlow<ProxyProfile?>(null)
     val selectedProfile = _selectedProfile.asStateFlow()
@@ -99,16 +150,11 @@ class DesktopAppState(
     val connectionState = controller.connectionState
     val trafficStats = controller.trafficStats
 
-    // Real-time Traffic Graph History (last 30 seconds)
     val speedHistory = mutableStateListOf<SpeedSample>()
-
-    // Live Active Connections Inspector
     val activeConnections = mutableStateListOf<ActiveConnection>()
     var isPollingConnections by mutableStateOf(false)
-
     var isPingTestingAll by mutableStateOf(false)
 
-    // Available Application Presets
     val appPresets = listOf(
         AppPreset("preset_telegram", listOf("telegram.exe"), RuleAction.PROXY, "Telegram Messenger"),
         AppPreset("preset_discord", listOf("discord.exe", "update.exe"), RuleAction.PROXY, "Discord Voice & Chat"),
@@ -122,19 +168,38 @@ class DesktopAppState(
         loadData()
         startTrafficSampler()
         startConnectionsPoller()
+        startConnectionTimestampTracker()
+        startSubscriptionAutoSync()
+    }
+
+    private fun generateSecret(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     fun loadData() {
         scope.launch {
-            // Load settings
             val settings = storage.getSettings()
             currentLanguage = AppLanguage.entries.firstOrNull { it.code.equals(settings.languageCode, true) } ?: AppLanguage.RU
+            currentThemeMode = runCatching { ThemeMode.valueOf(settings.themeMode) }.getOrDefault(ThemeMode.DARK)
+            surfaceStyle = runCatching { SurfaceStyle.valueOf(settings.surfaceStyle) }.getOrDefault(SurfaceStyle.GLASS)
             currentThemePreset = DesktopThemePreset.fromId(settings.activeThemeId)
             customAccentHex = settings.customAccentHex
             backgroundImagePath = settings.backgroundImagePath
             backgroundDimAlpha = settings.backgroundDimAlpha
             wallpaperBitmap = loadWallpaper(settings.backgroundImagePath)
+            isAlwaysOnTop = settings.alwaysOnTop
+            globalHotkeysEnabled = settings.globalHotkeysEnabled
+            autoConnectOnLaunch = settings.autoConnectOnLaunch
+            autoUpdateSubscriptionHours = settings.autoUpdateSubscriptionHours
+            lanSharingEnabled = settings.lanSharingEnabled
+            lanSharingPort = settings.lanSharingPort.coerceIn(1024, 65535)
+            lanSharingPassword = settings.lanSharingPassword
             connectionMode = settings.mode
+            autoSelectMode = runCatching { AutoSelectMode.valueOf(settings.autoSelectMode) }.getOrDefault(AutoSelectMode.SINGLE)
+            probeMethod = runCatching { ProbeMethod.valueOf(settings.probeMethod) }.getOrDefault(ProbeMethod.TCP_HANDSHAKE)
+            autostartMinimized = settings.startMinimized
             closeToTray = settings.closeToTray
             killSwitchEnabled = settings.killSwitchEnabled
             blockQuic = settings.blockQuic
@@ -143,29 +208,185 @@ class DesktopAppState(
             remoteDnsUrl = settings.remoteDnsUrl
             fakeDnsEnabled = settings.fakeDnsEnabled
             disableIpv6 = settings.disableIpv6
-            tunMtu = settings.tunMtu
+            tunMtu = settings.tunMtu.coerceIn(1280, 9000)
+            mixedInboundPort = settings.mixedInboundPort.coerceIn(1024, 65535)
+            clashApiPort = settings.clashApiPort.coerceIn(1024, 65535)
 
-            // Load profiles & rules
             val loadedProfiles = storage.getAllProfiles()
             _profiles.value = loadedProfiles
+            _subscriptions.value = storage.getAllSubscriptions()
 
             val selectedId = storage.getSelectedProfileId()
             _selectedProfile.value = loadedProfiles.firstOrNull { it.id == selectedId }
+                ?: loadedProfiles.firstOrNull { !it.isStub }
                 ?: loadedProfiles.firstOrNull()
 
             _rules.value = storage.getAllRules()
             autostartEnabled = integration.isAutoStartEnabled()
+
+            if (autoConnectOnLaunch && !autoConnectTriggered && _selectedProfile.value != null && !connectionState.value.isConnected) {
+                autoConnectTriggered = true
+                connect()
+            }
+        }
+    }
+
+    private fun startConnectionTimestampTracker() {
+        scope.launch {
+            connectionState.collect { st ->
+                if (st.isConnected) {
+                    if (connectedSinceEpochMs == null) {
+                        connectedSinceEpochMs = System.currentTimeMillis()
+                    }
+                } else {
+                    connectedSinceEpochMs = null
+                }
+            }
+        }
+    }
+
+    private fun startSubscriptionAutoSync() {
+        scope.launch {
+            while (isActive) {
+                delay(15 * 60 * 1000L) // Check every 15 minutes
+                val hours = autoUpdateSubscriptionHours
+                if (hours > 0 && _subscriptions.value.isNotEmpty() && !isRefreshingSubscriptions) {
+                    val thresholdMs = hours * 3600_000L
+                    val now = System.currentTimeMillis()
+                    val needsSync = _subscriptions.value.any { (now - it.lastUpdatedEpochMs) >= thresholdMs }
+                    if (needsSync) {
+                        refreshAllSubscriptions()
+                    }
+                }
+            }
+        }
+    }
+
+    fun detectLocalLanIp(): String {
+        return try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
+                if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is java.net.Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
+                        return addr.hostAddress
+                    }
+                }
+            }
+            "127.0.0.1"
+        } catch (_: Exception) {
+            "127.0.0.1"
+        }
+    }
+
+    fun selectFastestProfile() {
+        val fastest = _profiles.value
+            .filter { !it.isStub && (it.lastPingMs ?: -1L) > 0L }
+            .minByOrNull { it.lastPingMs ?: Long.MAX_VALUE }
+        if (fastest != null) {
+            selectProfile(fastest)
+        } else if (_profiles.value.isNotEmpty()) {
+            testAllPings()
+        }
+    }
+
+    fun checkExitIpAndLeaks() {
+        if (isCheckingExitIp) return
+        isCheckingExitIp = true
+        scope.launch {
+            try {
+                val viaTunnel = connectionState.value.isConnected
+                val proxy = if (viaTunnel) {
+                    java.net.Proxy(
+                        java.net.Proxy.Type.HTTP,
+                        java.net.InetSocketAddress("127.0.0.1", mixedInboundPort)
+                    )
+                } else {
+                    java.net.Proxy.NO_PROXY
+                }
+
+                // 1. Measure Cloudflare HTTP 204 latency
+                var cfMs: Long? = null
+                try {
+                    val startNs = System.nanoTime()
+                    val c = java.net.URL("http://cp.cloudflare.com/generate_204").openConnection(proxy) as java.net.HttpURLConnection
+                    c.connectTimeout = 5000
+                    c.readTimeout = 5000
+                    if (c.responseCode == 204) {
+                        cfMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                    }
+                    c.disconnect()
+                } catch (_: Exception) {}
+
+                // 2. Query Exit IP & Geo metadata
+                var snapshot: ExitIpSnapshot? = null
+                try {
+                    val c = java.net.URL("http://ip-api.com/json/?fields=status,country,countryCode,city,isp,query")
+                        .openConnection(proxy) as java.net.HttpURLConnection
+                    c.connectTimeout = 6000
+                    c.readTimeout = 6000
+                    c.setRequestProperty("User-Agent", "Nebula/2.0.0")
+                    if (c.responseCode == 200) {
+                        val body = c.inputStream.bufferedReader().use { it.readText() }
+                        fun extract(field: String): String {
+                            val m = Regex("\"$field\"\\s*:\\s*\"([^\"]*)\"").find(body)
+                            return m?.groupValues?.get(1) ?: ""
+                        }
+                        val ip = extract("query")
+                        if (ip.isNotBlank()) {
+                            snapshot = ExitIpSnapshot(
+                                ip = ip,
+                                country = extract("country"),
+                                countryCode = extract("countryCode"),
+                                city = extract("city"),
+                                isp = extract("isp"),
+                                http204Ms = cfMs,
+                                viaTunnel = viaTunnel
+                            )
+                        }
+                    }
+                    c.disconnect()
+                } catch (_: Exception) {}
+
+                if (snapshot == null) {
+                    try {
+                        val c = java.net.URL("https://api.ipify.org").openConnection(proxy) as java.net.HttpURLConnection
+                        c.connectTimeout = 5000
+                        c.readTimeout = 5000
+                        if (c.responseCode == 200) {
+                            val ip = c.inputStream.bufferedReader().use { it.readText().trim() }
+                            if (ip.isNotBlank()) {
+                                snapshot = ExitIpSnapshot(ip = ip, http204Ms = cfMs, viaTunnel = viaTunnel)
+                            }
+                        }
+                        c.disconnect()
+                    } catch (_: Exception) {}
+                }
+
+                exitIpInfo = snapshot ?: ExitIpSnapshot(
+                    ip = "—",
+                    http204Ms = cfMs,
+                    viaTunnel = viaTunnel,
+                    error = "Failed to query exit IP"
+                )
+            } finally {
+                isCheckingExitIp = false
+            }
         }
     }
 
     private fun startTrafficSampler() {
         scope.launch {
             trafficStats.collect { stat ->
-                val sample = SpeedSample(
-                    downBps = stat.downloadSpeedBps,
-                    upBps = stat.uploadSpeedBps
+                speedHistory.add(
+                    SpeedSample(
+                        downBps = stat.downloadSpeedBps,
+                        upBps = stat.uploadSpeedBps
+                    )
                 )
-                speedHistory.add(sample)
                 if (speedHistory.size > 35) {
                     speedHistory.removeAt(0)
                 }
@@ -175,15 +396,18 @@ class DesktopAppState(
 
     private fun startConnectionsPoller() {
         scope.launch {
-            while (true) {
+            while (isActive) {
                 if (connectionState.value.isConnected && currentScreen == NavScreen.TOOLS) {
+                    isPollingConnections = true
                     try {
-                        val snapshot = ClashApiClient.fetchConnections(port = 9090)
+                        val snapshot = ClashApiClient.fetchConnections(port = clashApiPort, secret = clashApiSecret)
                         if (snapshot != null) {
                             activeConnections.clear()
                             activeConnections.addAll(snapshot.connections)
                         }
                     } catch (_: Exception) {}
+                } else {
+                    isPollingConnections = false
                 }
                 delay(2000)
             }
@@ -192,7 +416,7 @@ class DesktopAppState(
 
     fun refreshConnections() {
         scope.launch {
-            val snapshot = ClashApiClient.fetchConnections(port = 9090)
+            val snapshot = ClashApiClient.fetchConnections(port = clashApiPort, secret = clashApiSecret)
             if (snapshot != null) {
                 activeConnections.clear()
                 activeConnections.addAll(snapshot.connections)
@@ -202,20 +426,21 @@ class DesktopAppState(
 
     fun closeConnection(id: String) {
         scope.launch {
-            ClashApiClient.closeConnection(id, port = 9090)
+            ClashApiClient.closeConnection(id, port = clashApiPort, secret = clashApiSecret)
             refreshConnections()
         }
     }
 
     fun closeAllConnections() {
         scope.launch {
-            ClashApiClient.closeAllConnections(port = 9090)
+            ClashApiClient.closeAllConnections(port = clashApiPort, secret = clashApiSecret)
             activeConnections.clear()
         }
     }
 
     fun selectProfile(profile: ProxyProfile) {
         _selectedProfile.value = profile
+        lastError = null
         scope.launch {
             storage.setSelectedProfileId(profile.id)
             if (connectionState.value.isConnected) {
@@ -224,8 +449,22 @@ class DesktopAppState(
         }
     }
 
+    fun updateProfile(updated: ProxyProfile) {
+        scope.launch {
+            storage.saveProfile(updated)
+            val refreshed = storage.getAllProfiles()
+            _profiles.value = refreshed
+            if (_selectedProfile.value?.id == updated.id) {
+                _selectedProfile.value = updated
+                if (connectionState.value.isConnected) {
+                    connect()
+                }
+            }
+        }
+    }
+
     fun toggleConnect() {
-        if (connectionState.value.isConnected) {
+        if (connectionState.value.isConnected || connectionState.value is ConnectionState.Connecting) {
             disconnect()
         } else {
             connect()
@@ -233,34 +472,58 @@ class DesktopAppState(
     }
 
     fun connect() {
-        val profile = _selectedProfile.value ?: return
+        val profile = _selectedProfile.value
+        when (val validation = ProxyProfileValidator.validate(profile, allowDemo = false)) {
+            is ProfileValidationResult.Invalid -> {
+                lastError = validation.reason
+                return
+            }
+            ProfileValidationResult.Valid -> lastError = null
+        }
+        val validated = profile!!
         scope.launch {
+            clashApiSecret = generateSecret()
+            controller.clashApiSecret = clashApiSecret
+
             val isTun = connectionMode == "TUN"
             val configJson = SingBoxConfigBuilder.build(
                 SingBoxConfigBuilder.BuildConfig(
-                    activeProfile = profile,
+                    activeProfile = validated,
                     allProfiles = _profiles.value,
-                    customRules = _rules.value,
-                    remoteDnsUrl = remoteDnsUrl,
+                    autoSelectMode = autoSelectMode,
+                    customRules = _rules.value.filter { it.isEnabled },
+                    remoteDnsUrl = remoteDnsUrl.trim().ifBlank { "https://1.1.1.1/dns-query" },
                     fakeDnsEnabled = fakeDnsEnabled,
                     killSwitchEnabled = killSwitchEnabled && isTun,
-                    mtu = tunMtu,
-                    localPortMixedInbound = 2080,
+                    mtu = tunMtu.coerceIn(1280, 9000),
+                    localPortMixedInbound = mixedInboundPort.coerceIn(1024, 65535),
                     ipv6Enabled = !disableIpv6,
+                    ipv6Mode = if (disableIpv6) "OFF" else "ON",
                     blockQuic = blockQuic,
+                    tlsFragmentEnabled = fragmentEnabled,
+                    lanSharingEnabled = lanSharingEnabled,
+                    lanSharingPort = lanSharingPort.coerceIn(1024, 65535),
+                    lanSharingPassword = if (lanSharingEnabled) {
+                        lanSharingPassword.ifBlank { generateSecret().take(12).also { lanSharingPassword = it } }
+                    } else "",
                     isTunEnabled = isTun,
-                    clashApiPort = 9090,
+                    clashApiPort = clashApiPort.coerceIn(1024, 65535),
+                    clashApiSecret = clashApiSecret,
                     autoDetectInterface = isTun
                 )
             )
 
-            controller.start(profile, configJson)
+            val res = controller.start(validated, configJson)
+            if (res.isFailure) {
+                lastError = res.exceptionOrNull()?.message ?: "Failed to start sing-box"
+            }
         }
     }
 
     fun disconnect() {
         scope.launch {
             controller.stop()
+            activeConnections.clear()
         }
     }
 
@@ -288,35 +551,111 @@ class DesktopAppState(
 
     fun setCustomAccent(hex: String) {
         customAccentHex = hex
+        currentThemePreset = DesktopThemePreset.CUSTOM
         scope.launch {
-            storage.updateSettings { it.copy(customAccentHex = hex) }
+            storage.updateSettings {
+                it.copy(activeThemeId = DesktopThemePreset.CUSTOM.id, customAccentHex = hex)
+            }
         }
+    }
+
+    fun applyThemePack(pack: NebulaThemePack) {
+        currentThemeMode = runCatching { ThemeMode.valueOf(pack.mode) }.getOrDefault(ThemeMode.DARK)
+        surfaceStyle = runCatching { SurfaceStyle.valueOf(pack.surfaceStyle) }.getOrDefault(SurfaceStyle.GLASS)
+        val matchedPreset = DesktopThemePreset.entries.firstOrNull { it.id.equals(pack.id, ignoreCase = true) }
+        if (matchedPreset != null) {
+            currentThemePreset = matchedPreset
+            customAccentHex = pack.seedHex
+        } else {
+            currentThemePreset = DesktopThemePreset.CUSTOM
+            customAccentHex = pack.seedHex
+        }
+        backgroundDimAlpha = pack.backgroundDimAlpha.coerceIn(0.05f, 0.90f)
+        persistSettings(reloadTunnel = false)
     }
 
     fun addAppPreset(preset: AppPreset) {
         scope.launch {
+            val existing = _rules.value
+            var addedAny = false
             preset.exeNames.forEach { exe ->
-                val rule = RoutingRule(
-                    id = UUID.randomUUID().toString(),
-                    type = RuleType.PROCESS_NAME,
-                    value = exe,
-                    action = preset.action
-                )
-                storage.saveRule(rule)
+                if (existing.none { it.type == RuleType.PROCESS_NAME && it.value.equals(exe, ignoreCase = true) }) {
+                    storage.saveRule(
+                        RoutingRule(
+                            id = UUID.randomUUID().toString(),
+                            type = RuleType.PROCESS_NAME,
+                            value = exe,
+                            action = preset.action
+                        )
+                    )
+                    addedAny = true
+                }
             }
+            if (addedAny) {
+                _rules.value = storage.getAllRules()
+                if (connectionState.value.isConnected) connect()
+            }
+        }
+    }
+
+    fun addRuleSetRule(tag: String, action: RuleAction) {
+        scope.launch {
+            if (_rules.value.none { it.type == RuleType.RULE_SET && it.value.equals(tag, ignoreCase = true) }) {
+                storage.saveRule(
+                    RoutingRule(
+                        id = UUID.randomUUID().toString(),
+                        type = RuleType.RULE_SET,
+                        value = tag,
+                        action = action
+                    )
+                )
+                _rules.value = storage.getAllRules()
+                if (connectionState.value.isConnected) connect()
+            }
+        }
+    }
+
+    fun toggleRuleEnabled(ruleId: String) {
+        scope.launch {
+            val rule = _rules.value.firstOrNull { it.id == ruleId } ?: return@launch
+            storage.saveRule(rule.copy(isEnabled = !rule.isEnabled))
             _rules.value = storage.getAllRules()
+            if (connectionState.value.isConnected) connect()
         }
     }
 
     fun importLinkOrSubscription(input: String, onComplete: (Int, String?) -> Unit) {
         scope.launch {
             val trimmed = input.trim()
+            if (trimmed.isEmpty()) {
+                onComplete(0, "Input is empty")
+                return@launch
+            }
             if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
                 when (val fetchResult = SubscriptionFetcher.fetch(trimmed)) {
                     is Result.Success -> {
-                        val newNodes = fetchResult.data.profiles
+                        val subData = fetchResult.data
+                        val newNodes = subData.profiles
                         if (newNodes.isNotEmpty()) {
-                            storage.saveProfiles(newNodes)
+                            val existingSub = _subscriptions.value.firstOrNull { it.url == trimmed }
+                            val subId = existingSub?.id ?: UUID.randomUUID().toString()
+                            val subName = subData.title?.takeIf { it.isNotBlank() }
+                                ?: existingSub?.name
+                                ?: "Subscription"
+                            storage.replaceProfilesForSubscription(subId, newNodes)
+                            storage.saveSubscription(
+                                DesktopSubscription(
+                                    id = subId,
+                                    name = subName,
+                                    url = trimmed,
+                                    uploadBytes = subData.uploadBytes ?: 0L,
+                                    downloadBytes = subData.downloadBytes ?: 0L,
+                                    totalBytes = subData.totalBytes ?: 0L,
+                                    expireEpochSeconds = subData.expireEpochSeconds ?: 0L,
+                                    lastUpdatedEpochMs = System.currentTimeMillis(),
+                                    nodeCount = newNodes.size
+                                )
+                            )
                             loadData()
                             onComplete(newNodes.size, null)
                         } else {
@@ -326,15 +665,76 @@ class DesktopAppState(
                     is Result.Error -> onComplete(0, fetchResult.exception.message)
                 }
             } else {
-                when (val parseResult = LinkParser.parse(trimmed)) {
-                    is Result.Success -> {
-                        storage.saveProfile(parseResult.data)
-                        loadData()
-                        onComplete(1, null)
+                // Support multi-line links, Base64 subscriptions, Clash YAML, sing-box JSON, and WireGuard .conf
+                val decoded = mutableListOf<ProxyProfile>()
+                if (trimmed.startsWith("{")) {
+                    (SingBoxJsonParser.parse(trimmed) as? Result.Success)?.data?.profiles?.let { decoded.addAll(it) }
+                }
+                if (decoded.isEmpty() && (trimmed.contains("proxies:") || trimmed.contains("- name:"))) {
+                    (ClashYamlParser.parse(trimmed) as? Result.Success)?.data?.profiles?.let { decoded.addAll(it) }
+                }
+                if (decoded.isEmpty()) {
+                    val subDecoded = (SubscriptionDecoder.decode(trimmed) as? Result.Success)?.data?.profiles.orEmpty()
+                    if (subDecoded.isNotEmpty()) {
+                        decoded.addAll(subDecoded)
+                    } else {
+                        when (val single = LinkParser.parse(trimmed)) {
+                            is Result.Success -> decoded.add(single.data)
+                            is Result.Error -> {
+                                onComplete(0, single.exception.message)
+                                return@launch
+                            }
+                        }
                     }
-                    is Result.Error -> onComplete(0, parseResult.exception.message)
+                }
+                if (decoded.isNotEmpty()) {
+                    decoded.forEach { storage.saveProfile(it) }
+                    loadData()
+                    onComplete(decoded.size, null)
+                } else {
+                    onComplete(0, "No valid proxy profiles recognized")
                 }
             }
+        }
+    }
+
+    fun refreshAllSubscriptions() {
+        if (isRefreshingSubscriptions) return
+        val subs = _subscriptions.value
+        if (subs.isEmpty()) return
+        isRefreshingSubscriptions = true
+        scope.launch {
+            try {
+                for (sub in subs) {
+                    val fetched = SubscriptionFetcher.fetch(sub.url)
+                    if (fetched is Result.Success && fetched.data.profiles.isNotEmpty()) {
+                        val d = fetched.data
+                        storage.replaceProfilesForSubscription(sub.id, d.profiles)
+                        storage.saveSubscription(
+                            sub.copy(
+                                name = d.title?.takeIf { it.isNotBlank() } ?: sub.name,
+                                uploadBytes = d.uploadBytes ?: sub.uploadBytes,
+                                downloadBytes = d.downloadBytes ?: sub.downloadBytes,
+                                totalBytes = d.totalBytes ?: sub.totalBytes,
+                                expireEpochSeconds = d.expireEpochSeconds ?: sub.expireEpochSeconds,
+                                lastUpdatedEpochMs = System.currentTimeMillis(),
+                                nodeCount = d.profiles.size
+                            )
+                        )
+                    }
+                }
+                loadData()
+            } catch (_: Exception) {
+            } finally {
+                isRefreshingSubscriptions = false
+            }
+        }
+    }
+
+    fun deleteSubscription(subId: String) {
+        scope.launch {
+            storage.deleteSubscription(subId)
+            loadData()
         }
     }
 
@@ -349,6 +749,7 @@ class DesktopAppState(
         scope.launch {
             storage.saveRule(rule)
             _rules.value = storage.getAllRules()
+            if (connectionState.value.isConnected) connect()
         }
     }
 
@@ -356,6 +757,26 @@ class DesktopAppState(
         scope.launch {
             storage.deleteRule(ruleId)
             _rules.value = storage.getAllRules()
+            if (connectionState.value.isConnected) connect()
+        }
+    }
+
+    fun testSinglePing(profile: ProxyProfile) {
+        scope.launch {
+            val probe = DefaultLatencyProbe()
+            val newPing = try {
+                probe.probe(profile, method = probeMethod, timeoutMs = 5000L)
+            } catch (_: Exception) {
+                -1L
+            }
+            val updated = _profiles.value.map {
+                if (it.id == profile.id) it.copy(lastPingMs = newPing) else it
+            }
+            _profiles.value = updated
+            if (_selectedProfile.value?.id == profile.id) {
+                _selectedProfile.value = _selectedProfile.value?.copy(lastPingMs = newPing)
+            }
+            storage.saveProfiles(updated)
         }
     }
 
@@ -364,20 +785,25 @@ class DesktopAppState(
         isPingTestingAll = true
         scope.launch {
             try {
-                val current = _profiles.value
+                val current = _profiles.value.filter { !it.isStub }
                 val tester = DefaultLatencyTester(DefaultLatencyProbe())
                 val collectJob = launch {
                     tester.progress.collect { batchProgress ->
                         val states = batchProgress.currentServerStates
-                        _profiles.value = _profiles.value.map { profile ->
-                            val s = states[profile.id]
-                            if (s is ServerTestState.Ok) {
-                                profile.copy(lastPingMs = s.latencyMs)
-                            } else profile
+                        val mapped = _profiles.value.map { profile ->
+                            when (val s = states[profile.id]) {
+                                is ServerTestState.Ok -> profile.copy(lastPingMs = s.latencyMs)
+                                is ServerTestState.Timeout, is ServerTestState.Error -> profile.copy(lastPingMs = -1L)
+                                else -> profile
+                            }
+                        }
+                        _profiles.value = mapped
+                        _selectedProfile.value?.let { sel ->
+                            _selectedProfile.value = mapped.firstOrNull { it.id == sel.id } ?: sel
                         }
                     }
                 }
-                tester.testBatch(current)
+                tester.testBatch(current, method = probeMethod, forceRefresh = true)
                 collectJob.cancel()
                 storage.saveProfiles(_profiles.value)
             } catch (_: Exception) {
@@ -387,22 +813,87 @@ class DesktopAppState(
         }
     }
 
+    fun sortProfilesByPing() {
+        scope.launch {
+            val sorted = _profiles.value.sortedWith(
+                compareBy<ProxyProfile> {
+                    val p = it.lastPingMs
+                    if (p == null || p <= 0L) Long.MAX_VALUE else p
+                }.thenBy { it.name.lowercase() }
+            )
+            _profiles.value = sorted
+            storage.saveProfiles(sorted)
+        }
+    }
+
+    fun exportBackup(destinationFile: File, password: String?, onResult: (Boolean, String) -> Unit) {
+        scope.launch {
+            try {
+                val payload = NebulaBackupPayload(
+                    profiles = storage.getAllProfiles(),
+                    rules = storage.getAllRules(),
+                    settings = storage.getSettings()
+                )
+                val encoded = BackupManager.exportBackup(payload, password?.takeIf { it.isNotBlank() })
+                destinationFile.writeText(encoded)
+                onResult(true, destinationFile.name)
+            } catch (e: Exception) {
+                onResult(false, e.message ?: "Export failed")
+            }
+        }
+    }
+
+    fun importBackup(sourceFile: File, password: String?, onResult: (Boolean, String) -> Unit) {
+        scope.launch {
+            try {
+                val raw = sourceFile.readText()
+                val payload = BackupManager.importBackup(raw, password?.takeIf { it.isNotBlank() })
+                if (payload.profiles.isNotEmpty()) {
+                    storage.saveProfiles(payload.profiles)
+                }
+                if (payload.rules.isNotEmpty()) {
+                    payload.rules.forEach { storage.saveRule(it) }
+                }
+                payload.settings?.let { restored ->
+                    storage.updateSettings { restored }
+                }
+                loadData()
+                onResult(true, "${payload.profiles.size} nodes, ${payload.rules.size} rules")
+            } catch (e: Exception) {
+                onResult(false, e.message ?: "Restore failed")
+            }
+        }
+    }
+
     fun updateAutostart(enabled: Boolean, minimized: Boolean) {
         autostartEnabled = enabled
         autostartMinimized = minimized
         integration.setAutoStart(enabled, minimized)
+        persistSettings(reloadTunnel = false)
     }
 
-    fun persistSettings() {
+    fun persistSettings(reloadTunnel: Boolean = false) {
         scope.launch {
             storage.updateSettings {
                 it.copy(
                     languageCode = currentLanguage.code,
+                    themeMode = currentThemeMode.name,
+                    surfaceStyle = surfaceStyle.name,
                     activeThemeId = currentThemePreset.id,
                     customAccentHex = customAccentHex,
                     backgroundImagePath = backgroundImagePath,
                     backgroundDimAlpha = backgroundDimAlpha,
+                    alwaysOnTop = isAlwaysOnTop,
+                    globalHotkeysEnabled = globalHotkeysEnabled,
+                    autoConnectOnLaunch = autoConnectOnLaunch,
+                    autoUpdateSubscriptionHours = autoUpdateSubscriptionHours,
+                    lanSharingEnabled = lanSharingEnabled,
+                    lanSharingPort = lanSharingPort.coerceIn(1024, 65535),
+                    lanSharingPassword = lanSharingPassword,
                     mode = connectionMode,
+                    autoSelectMode = autoSelectMode.name,
+                    probeMethod = probeMethod.name,
+                    startMinimized = autostartMinimized,
                     closeToTray = closeToTray,
                     killSwitchEnabled = killSwitchEnabled,
                     blockQuic = blockQuic,
@@ -411,10 +902,19 @@ class DesktopAppState(
                     remoteDnsUrl = remoteDnsUrl,
                     fakeDnsEnabled = fakeDnsEnabled,
                     disableIpv6 = disableIpv6,
-                    tunMtu = tunMtu
+                    tunMtu = tunMtu.coerceIn(1280, 9000),
+                    mixedInboundPort = mixedInboundPort.coerceIn(1024, 65535),
+                    clashApiPort = clashApiPort.coerceIn(1024, 65535)
                 )
             }
+            if (reloadTunnel && connectionState.value.isConnected) {
+                connect()
+            }
         }
+    }
+
+    fun dispose() {
+        scope.cancel()
     }
 
     private fun loadWallpaper(path: String?): ImageBitmap? {

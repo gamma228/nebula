@@ -3,7 +3,6 @@ package app.nebula.vpn
 import android.net.Uri
 import app.nebula.vpn.core.model.ProtocolType
 import app.nebula.vpn.core.model.ProxyProfile
-import app.nebula.vpn.core.tor.NetworkPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -86,34 +85,6 @@ class SubscriptionImportEntryPointsTest {
         val sbUri = URI.create("sing-box://import-remote-profile?url=https%3A%2F%2Fexample.com%2Fsb%2Fsub")
         val sbQuery = parseQueryParams(sbUri)
         assertEquals("https://example.com/sb/sub", sbQuery["url"])
-    }
-
-    @Test
-    fun testTorNetworkPolicyBlocksClearnetSubscriptionFetches() {
-        NetworkPolicy.setTorActive(false)
-        NetworkPolicy.clearCarrierEndpoint()
-
-        // Clearnet allowed when Tor is inactive
-        NetworkPolicy.checkAllowed("example.com", 443)
-
-        // Switch to Tor mode
-        NetworkPolicy.setTorActive(true)
-
-        // Clearnet destination must be blocked fail-closed
-        try {
-            NetworkPolicy.checkAllowed("example.com", 443)
-            fail("NetworkPolicy must throw TorPolicyBlockedException for clearnet destination in Tor mode")
-        } catch (e: Exception) {
-            assertTrue(e.message?.contains("FAIL-CLOSED") == true)
-        }
-
-        // Loopback is whitelisted for local proxy inbounds
-        NetworkPolicy.checkAllowed("127.0.0.1", 2080)
-        NetworkPolicy.checkAllowed("::1", 2080)
-
-        // Reset back to clean state
-        NetworkPolicy.setTorActive(false)
-        NetworkPolicy.clearCarrierEndpoint()
     }
 
     @Test
