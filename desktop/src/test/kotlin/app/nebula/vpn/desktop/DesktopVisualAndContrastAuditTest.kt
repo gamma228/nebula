@@ -7,6 +7,7 @@ import app.nebula.vpn.core.model.RoutingRule
 import app.nebula.vpn.core.model.RuleAction
 import app.nebula.vpn.core.model.RuleType
 import app.nebula.vpn.core.model.ThemeMode
+import app.nebula.vpn.core.storage.DesktopSubscription
 import app.nebula.vpn.desktop.i18n.AppLanguage
 import app.nebula.vpn.desktop.i18n.DesktopStrings
 import app.nebula.vpn.desktop.state.DesktopAppState
@@ -71,6 +72,65 @@ class DesktopVisualAndContrastAuditTest {
     }
 
     @Test
+    fun testSubscriptionUrlNormalizationAndLegacyGrouping() {
+        val tmpDir = File.createTempFile("nebula_sub_test_", "")
+        tmpDir.delete()
+        tmpDir.mkdirs()
+        val state = DesktopAppState(workingDir = tmpDir)
+        try {
+            assertEquals(
+                "https://sub.quattro.example/api/v1",
+                state.normalizeSubscriptionUrl("https://sub.quattro.example/api/v1")
+            )
+            assertEquals(
+                "https://sub.quattro.example/api/v1",
+                state.normalizeSubscriptionUrl("happ://add/https%3A%2F%2Fsub.quattro.example%2Fapi%2Fv1")
+            )
+            assertEquals(
+                "https://sub.quattro.example/api/v1",
+                state.normalizeSubscriptionUrl("v2rayng://install-sub?url=https%3A%2F%2Fsub.quattro.example%2Fapi%2Fv1&name=Quattro")
+            )
+            assertEquals(
+                "https://sub.quattro.example/api/v1",
+                state.normalizeSubscriptionUrl("clash://install-config?url=https%3A%2F%2Fsub.quattro.example%2Fapi%2Fv1")
+            )
+
+            runBlocking {
+                state.storage.saveProfiles(
+                    listOf(
+                        ProxyProfile(
+                            id = "legacy1",
+                            name = "NL Node",
+                            protocol = ProtocolType.VLESS,
+                            server = "198.51.100.1",
+                            port = 443,
+                            authSecret = "00000000-0000-0000-0000-000000000001",
+                            subscriptionId = null
+                        )
+                    )
+                )
+                state.loadData()
+                kotlinx.coroutines.delay(150)
+
+                var movedCount = 0
+                state.convertManualProfilesToGroup("Quattro", "https://sub.quattro.example/api/v1") { movedCount = it }
+                kotlinx.coroutines.delay(250)
+
+                assertEquals(1, movedCount)
+                val subs = state.storage.getAllSubscriptions()
+                assertEquals(1, subs.size)
+                assertEquals("Quattro", subs.first().name)
+                assertEquals("https://sub.quattro.example/api/v1", subs.first().url)
+                val profs = state.storage.getAllProfiles()
+                assertEquals(subs.first().id, profs.first().subscriptionId)
+            }
+        } finally {
+            state.dispose()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun testNewDesktopStringsParityAcrossAllFiveLanguages() {
         val keys = listOf(
             "tab_appearance", "tab_tunnel", "tab_system", "tab_backup",
@@ -82,7 +142,8 @@ class DesktopVisualAndContrastAuditTest {
             "tray_mode", "tray_strategy", "tray_mini_mode", "tray_full_mode",
             "tray_copy_proxy", "exit_ip_title", "exit_ip_check", "fastest_node",
             "settings_hotkeys", "settings_autoconnect", "settings_lan_sharing",
-            "copy_terminal_proxy"
+            "copy_terminal_proxy", "group_name_optional", "group_manual",
+            "group_update", "group_updating", "group_ping", "group_edit_title"
         )
         for (lang in AppLanguage.entries) {
             for (key in keys) {
@@ -103,6 +164,19 @@ class DesktopVisualAndContrastAuditTest {
 
         val state = DesktopAppState(workingDir = tempWorkDir)
         runBlocking {
+            state.storage.saveSubscription(
+                DesktopSubscription(
+                    id = "sub-quattro",
+                    name = "Quattro VPN",
+                    url = "https://sub.quattro.example/api/v1/client/subscribe",
+                    uploadBytes = 4L * 1024 * 1024 * 1024,
+                    downloadBytes = 18L * 1024 * 1024 * 1024,
+                    totalBytes = 100L * 1024 * 1024 * 1024,
+                    expireEpochSeconds = 1805000000L,
+                    lastUpdatedEpochMs = System.currentTimeMillis(),
+                    nodeCount = 2
+                )
+            )
             state.storage.saveProfiles(
                 listOf(
                     ProxyProfile(
@@ -112,24 +186,27 @@ class DesktopVisualAndContrastAuditTest {
                         server = "198.51.100.10",
                         port = 443,
                         authSecret = "00000000-0000-0000-0000-000000000001",
+                        subscriptionId = "sub-quattro",
                         lastPingMs = 38
                     ),
                     ProxyProfile(
                         id = "p2",
-                        name = "FI Helsinki WireGuard",
-                        protocol = ProtocolType.WIREGUARD,
-                        server = "198.51.100.20",
-                        port = 51820,
-                        authSecret = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                        lastPingMs = 52
-                    ),
-                    ProxyProfile(
-                        id = "p3",
                         name = "NL Amsterdam Hysteria2",
                         protocol = ProtocolType.HYSTERIA2,
                         server = "198.51.100.30",
                         port = 8443,
                         authSecret = "sample-secret",
+                        subscriptionId = "sub-quattro",
+                        lastPingMs = 52
+                    ),
+                    ProxyProfile(
+                        id = "p3",
+                        name = "FI Helsinki WireGuard",
+                        protocol = ProtocolType.WIREGUARD,
+                        server = "198.51.100.20",
+                        port = 51820,
+                        authSecret = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                        subscriptionId = null,
                         lastPingMs = 145
                     )
                 )

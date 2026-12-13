@@ -18,10 +18,11 @@ core/build/
 *.keystore
 keystore/
 .kotlin/
-diagnostics/
+/diagnostics/
 desktop/resources/
 tools/local/
 *.exe
+*.msi
 *.zip
 classes.jar
 onionmasq-*.aar
@@ -34,8 +35,7 @@ onion_*.rs
 onionmasq_mobile_lib.rs
 META-INF/
 org/
-packaging/
-release/
+/release/
 .agent/
 docs/*PROMPT.md
 dumped_live_config.json

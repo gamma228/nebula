@@ -133,6 +133,8 @@ class DesktopAppState(
 
     var lastError by mutableStateOf<String?>(null)
     var isRefreshingSubscriptions by mutableStateOf(false)
+    val refreshingSubscriptionIds = mutableStateListOf<String>()
+    var pingingSubscriptionId by mutableStateOf<String?>(null)
     var logsRevision by mutableStateOf(0)
 
     private val _profiles = MutableStateFlow<List<ProxyProfile>>(emptyList())
@@ -624,30 +626,118 @@ class DesktopAppState(
         }
     }
 
-    fun importLinkOrSubscription(input: String, onComplete: (Int, String?) -> Unit) {
+    private fun extractFragmentTitle(url: String): String? {
+        val hashIdx = url.indexOf('#')
+        if (hashIdx < 0 || hashIdx >= url.length - 1) return null
+        return runCatching {
+            java.net.URLDecoder.decode(url.substring(hashIdx + 1), "UTF-8").trim()
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Extracts a clean HTTP(S) subscription URL from plain URLs or wrapper deep links
+     * such as happ://add/https://..., v2rayng://install-sub?url=..., clash://install-config?url=..., sub://base64.
+     */
+    internal fun normalizeSubscriptionUrl(rawInput: String): String? {
+        val trimmed = rawInput.trim()
+        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            return trimmed
+        }
+        val lower = trimmed.lowercase()
+        if (lower.startsWith("happ://add/")) {
+            val inner = trimmed.substring("happ://add/".length).trim()
+            val decoded = runCatching { java.net.URLDecoder.decode(inner, "UTF-8") }.getOrDefault(inner)
+            if (decoded.startsWith("http://", true) || decoded.startsWith("https://", true)) return decoded
+        }
+        if (lower.startsWith("sub://")) {
+            val encoded = trimmed.substring("sub://".length).substringBefore('#').trim()
+            val decoded = runCatching {
+                String(java.util.Base64.getUrlDecoder().decode(encoded))
+            }.recoverCatching {
+                String(java.util.Base64.getDecoder().decode(encoded))
+            }.getOrNull()?.trim()
+            if (decoded != null && (decoded.startsWith("http://", true) || decoded.startsWith("https://", true))) {
+                return decoded
+            }
+        }
+        if (lower.contains("://") && lower.contains("url=")) {
+            val query = trimmed.substringAfter('?', "")
+            for (pair in query.split('&')) {
+                val idx = pair.indexOf('=')
+                if (idx > 0 && pair.substring(0, idx).equals("url", ignoreCase = true)) {
+                    val value = runCatching {
+                        java.net.URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                    }.getOrDefault(pair.substring(idx + 1)).trim()
+                    if (value.startsWith("http://", true) || value.startsWith("https://", true)) {
+                        return value
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun fetchSubscriptionWithFallback(url: String): Result<SubscriptionFetcher.SubscriptionFetchResult> {
+        val primary = SubscriptionFetcher.fetch(url)
+        if (primary is Result.Success && primary.data.profiles.isNotEmpty() && !primary.data.hasStubNodesOnly) {
+            return primary
+        }
+        return when (val ladder = SubscriptionFetcher.fetchWithLadder(url)) {
+            is Result.Success -> Result.Success(ladder.data.fetchResult)
+            is Result.Error -> primary
+        }
+    }
+
+    fun importLinkOrSubscription(
+        input: String,
+        customGroupName: String? = null,
+        onComplete: (Int, String?) -> Unit
+    ) {
         scope.launch {
             val trimmed = input.trim()
             if (trimmed.isEmpty()) {
                 onComplete(0, "Input is empty")
                 return@launch
             }
-            if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-                when (val fetchResult = SubscriptionFetcher.fetch(trimmed)) {
+            val cleanCustomName = customGroupName?.trim()?.takeIf { it.isNotBlank() }
+            val normalizedSubUrl = normalizeSubscriptionUrl(trimmed)
+
+            if (normalizedSubUrl != null) {
+                val urlWithoutFragment = normalizedSubUrl.substringBefore('#').trim()
+                val fragmentTitle = extractFragmentTitle(normalizedSubUrl)
+                when (val fetchResult = fetchSubscriptionWithFallback(urlWithoutFragment)) {
                     is Result.Success -> {
                         val subData = fetchResult.data
                         val newNodes = subData.profiles
                         if (newNodes.isNotEmpty()) {
-                            val existingSub = _subscriptions.value.firstOrNull { it.url == trimmed }
+                            val existingSub = _subscriptions.value.firstOrNull {
+                                it.url.equals(urlWithoutFragment, ignoreCase = true) ||
+                                    it.url.equals(normalizedSubUrl, ignoreCase = true)
+                            }
                             val subId = existingSub?.id ?: UUID.randomUUID().toString()
-                            val subName = subData.title?.takeIf { it.isNotBlank() }
-                                ?: existingSub?.name
+                            val subName = cleanCustomName
+                                ?: existingSub?.name?.takeIf { it.isNotBlank() && !it.equals("Subscription", true) }
+                                ?: subData.title.takeIf { it.isNotBlank() }
+                                ?: fragmentTitle
                                 ?: "Subscription"
+
+                            // Clean up exact legacy ungrouped duplicates (subscriptionId == null) for the same nodes
+                            val importedSignatures = newNodes.map { "${it.server}:${it.port}:${it.protocol.name}:${it.name}" }.toSet()
+                            val currentProfiles = storage.getAllProfiles()
+                            val duplicateManualIds = currentProfiles
+                                .filter { it.subscriptionId == null && importedSignatures.contains("${it.server}:${it.port}:${it.protocol.name}:${it.name}") }
+                                .map { it.id }
+                                .toSet()
+                            if (duplicateManualIds.isNotEmpty()) {
+                                storage.saveProfiles(currentProfiles.filterNot { duplicateManualIds.contains(it.id) })
+                            }
+
                             storage.replaceProfilesForSubscription(subId, newNodes)
                             storage.saveSubscription(
                                 DesktopSubscription(
                                     id = subId,
                                     name = subName,
-                                    url = trimmed,
+                                    url = urlWithoutFragment,
                                     uploadBytes = subData.uploadBytes ?: 0L,
                                     downloadBytes = subData.downloadBytes ?: 0L,
                                     totalBytes = subData.totalBytes ?: 0L,
@@ -688,7 +778,26 @@ class DesktopAppState(
                     }
                 }
                 if (decoded.isNotEmpty()) {
-                    decoded.forEach { storage.saveProfile(it) }
+                    if (cleanCustomName != null) {
+                        val existingGroup = _subscriptions.value.firstOrNull {
+                            it.name.equals(cleanCustomName, ignoreCase = true) && it.url.isBlank()
+                        }
+                        val groupId = existingGroup?.id ?: UUID.randomUUID().toString()
+                        val tagged = decoded.map { it.copy(subscriptionId = groupId) }
+                        tagged.forEach { storage.saveProfile(it) }
+                        val allInGroup = storage.getAllProfiles().count { it.subscriptionId == groupId }
+                        storage.saveSubscription(
+                            DesktopSubscription(
+                                id = groupId,
+                                name = cleanCustomName,
+                                url = "",
+                                lastUpdatedEpochMs = System.currentTimeMillis(),
+                                nodeCount = allInGroup
+                            )
+                        )
+                    } else {
+                        decoded.forEach { storage.saveProfile(it) }
+                    }
                     loadData()
                     onComplete(decoded.size, null)
                 } else {
@@ -698,21 +807,24 @@ class DesktopAppState(
         }
     }
 
-    fun refreshAllSubscriptions() {
-        if (isRefreshingSubscriptions) return
-        val subs = _subscriptions.value
-        if (subs.isEmpty()) return
-        isRefreshingSubscriptions = true
+    fun refreshSubscription(subId: String, onComplete: ((Int, String?) -> Unit)? = null) {
+        if (refreshingSubscriptionIds.contains(subId)) return
+        val sub = _subscriptions.value.firstOrNull { it.id == subId }
+        if (sub == null || sub.url.isBlank()) {
+            onComplete?.invoke(0, "Local group has no subscription URL")
+            return
+        }
+        refreshingSubscriptionIds.add(subId)
         scope.launch {
             try {
-                for (sub in subs) {
-                    val fetched = SubscriptionFetcher.fetch(sub.url)
-                    if (fetched is Result.Success && fetched.data.profiles.isNotEmpty()) {
+                val previousSelected = _selectedProfile.value
+                when (val fetched = fetchSubscriptionWithFallback(sub.url)) {
+                    is Result.Success -> {
                         val d = fetched.data
-                        storage.replaceProfilesForSubscription(sub.id, d.profiles)
-                        storage.saveSubscription(
-                            sub.copy(
-                                name = d.title?.takeIf { it.isNotBlank() } ?: sub.name,
+                        if (d.profiles.isNotEmpty()) {
+                            storage.replaceProfilesForSubscription(sub.id, d.profiles)
+                            val updatedSub = sub.copy(
+                                name = if (sub.name.equals("Subscription", true) && d.title.isNotBlank()) d.title else sub.name,
                                 uploadBytes = d.uploadBytes ?: sub.uploadBytes,
                                 downloadBytes = d.downloadBytes ?: sub.downloadBytes,
                                 totalBytes = d.totalBytes ?: sub.totalBytes,
@@ -720,13 +832,132 @@ class DesktopAppState(
                                 lastUpdatedEpochMs = System.currentTimeMillis(),
                                 nodeCount = d.profiles.size
                             )
-                        )
+                            storage.saveSubscription(updatedSub)
+
+                            // Preserve selected node if user was using a node from this subscription
+                            if (previousSelected?.subscriptionId == sub.id) {
+                                val allNow = storage.getAllProfiles()
+                                val replacement = allNow.firstOrNull {
+                                    it.subscriptionId == sub.id &&
+                                        (it.name == previousSelected.name || (it.server == previousSelected.server && it.port == previousSelected.port))
+                                } ?: allNow.firstOrNull { it.subscriptionId == sub.id && !it.isStub }
+                                if (replacement != null) {
+                                    storage.setSelectedProfileId(replacement.id)
+                                }
+                            }
+                            loadData()
+                            onComplete?.invoke(d.profiles.size, null)
+                        } else {
+                            onComplete?.invoke(0, "Subscription returned 0 nodes")
+                        }
+                    }
+                    is Result.Error -> {
+                        onComplete?.invoke(0, fetched.exception.message ?: "Failed to refresh subscription")
+                    }
+                }
+            } catch (e: Exception) {
+                onComplete?.invoke(0, e.message ?: "Refresh error")
+            } finally {
+                refreshingSubscriptionIds.remove(subId)
+            }
+        }
+    }
+
+    fun renameSubscription(subId: String, newName: String, newUrl: String? = null) {
+        val cleanName = newName.trim()
+        if (cleanName.isBlank()) return
+        scope.launch {
+            val sub = _subscriptions.value.firstOrNull { it.id == subId } ?: return@launch
+            storage.saveSubscription(
+                sub.copy(
+                    name = cleanName,
+                    url = newUrl?.trim() ?: sub.url
+                )
+            )
+            _subscriptions.value = storage.getAllSubscriptions()
+        }
+    }
+
+    fun refreshAllSubscriptions(onComplete: ((Int, String?) -> Unit)? = null) {
+        if (isRefreshingSubscriptions) return
+        val subs = _subscriptions.value.filter { it.url.isNotBlank() }
+        if (subs.isEmpty()) {
+            onComplete?.invoke(0, null)
+            return
+        }
+        isRefreshingSubscriptions = true
+        scope.launch {
+            var totalUpdated = 0
+            var lastErr: String? = null
+            try {
+                for (sub in subs) {
+                    refreshingSubscriptionIds.add(sub.id)
+                    try {
+                        when (val fetched = fetchSubscriptionWithFallback(sub.url)) {
+                            is Result.Success -> {
+                                val d = fetched.data
+                                if (d.profiles.isNotEmpty()) {
+                                    storage.replaceProfilesForSubscription(sub.id, d.profiles)
+                                    storage.saveSubscription(
+                                        sub.copy(
+                                            name = if (sub.name.equals("Subscription", true) && d.title.isNotBlank()) d.title else sub.name,
+                                            uploadBytes = d.uploadBytes ?: sub.uploadBytes,
+                                            downloadBytes = d.downloadBytes ?: sub.downloadBytes,
+                                            totalBytes = d.totalBytes ?: sub.totalBytes,
+                                            expireEpochSeconds = d.expireEpochSeconds ?: sub.expireEpochSeconds,
+                                            lastUpdatedEpochMs = System.currentTimeMillis(),
+                                            nodeCount = d.profiles.size
+                                        )
+                                    )
+                                    totalUpdated += d.profiles.size
+                                }
+                            }
+                            is Result.Error -> lastErr = fetched.exception.message
+                        }
+                    } finally {
+                        refreshingSubscriptionIds.remove(sub.id)
                     }
                 }
                 loadData()
-            } catch (_: Exception) {
+                onComplete?.invoke(totalUpdated, lastErr)
+            } catch (e: Exception) {
+                onComplete?.invoke(totalUpdated, e.message)
             } finally {
                 isRefreshingSubscriptions = false
+            }
+        }
+    }
+
+    fun pingSubscriptionProfiles(subId: String) {
+        if (isPingTestingAll || pingingSubscriptionId != null) return
+        pingingSubscriptionId = subId
+        scope.launch {
+            try {
+                val target = _profiles.value.filter { it.subscriptionId == subId && !it.isStub }
+                if (target.isEmpty()) return@launch
+                val tester = DefaultLatencyTester(DefaultLatencyProbe())
+                val collectJob = launch {
+                    tester.progress.collect { batchProgress ->
+                        val states = batchProgress.currentServerStates
+                        val mapped = _profiles.value.map { profile ->
+                            when (val s = states[profile.id]) {
+                                is ServerTestState.Ok -> profile.copy(lastPingMs = s.latencyMs)
+                                is ServerTestState.Timeout, is ServerTestState.Error -> profile.copy(lastPingMs = -1L)
+                                else -> profile
+                            }
+                        }
+                        _profiles.value = mapped
+                        _selectedProfile.value?.let { sel ->
+                            _selectedProfile.value = mapped.firstOrNull { it.id == sel.id } ?: sel
+                        }
+                    }
+                }
+                tester.testBatch(target, method = probeMethod, forceRefresh = true)
+                collectJob.cancel()
+                storage.saveProfiles(_profiles.value)
+            } catch (_: Exception) {
+            } finally {
+                pingingSubscriptionId = null
             }
         }
     }
@@ -734,6 +965,58 @@ class DesktopAppState(
     fun deleteSubscription(subId: String) {
         scope.launch {
             storage.deleteSubscription(subId)
+            loadData()
+        }
+    }
+
+    /**
+     * Converts all ungrouped/manual profiles into a named subscription group (optionally bound
+     * to a subscription URL so it can be refreshed with 1 click).
+     */
+    fun convertManualProfilesToGroup(
+        groupName: String,
+        subscriptionUrl: String? = null,
+        onComplete: ((Int) -> Unit)? = null
+    ) {
+        val cleanName = groupName.trim()
+        if (cleanName.isBlank()) return
+        scope.launch {
+            val knownIds = storage.getAllSubscriptions().map { it.id }.toSet()
+            val all = storage.getAllProfiles()
+            val manual = all.filter { it.subscriptionId == null || !knownIds.contains(it.subscriptionId) }
+            if (manual.isEmpty()) {
+                onComplete?.invoke(0)
+                return@launch
+            }
+            val normalizedUrl = subscriptionUrl?.trim()?.takeIf { it.isNotBlank() }?.let {
+                normalizeSubscriptionUrl(it)?.substringBefore('#')?.trim() ?: it
+            } ?: ""
+            val groupId = UUID.randomUUID().toString()
+            val updated = all.map { prof ->
+                if (prof.subscriptionId == null || !knownIds.contains(prof.subscriptionId)) {
+                    prof.copy(subscriptionId = groupId)
+                } else prof
+            }
+            storage.saveProfiles(updated)
+            storage.saveSubscription(
+                DesktopSubscription(
+                    id = groupId,
+                    name = cleanName,
+                    url = normalizedUrl,
+                    lastUpdatedEpochMs = System.currentTimeMillis(),
+                    nodeCount = manual.size
+                )
+            )
+            loadData()
+            onComplete?.invoke(manual.size)
+        }
+    }
+
+    fun clearManualProfiles() {
+        scope.launch {
+            val knownIds = storage.getAllSubscriptions().map { it.id }.toSet()
+            val kept = storage.getAllProfiles().filter { it.subscriptionId != null && knownIds.contains(it.subscriptionId) }
+            storage.saveProfiles(kept)
             loadData()
         }
     }

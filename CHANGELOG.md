@@ -1,61 +1,48 @@
 # Nebula Changelog
 
-All notable changes to the Nebula Android Proxy & VPN client are documented in this file.
+All notable changes to the Nebula Android & Windows Proxy / VPN client are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [2.1.0] - 2026-10-25
+## [2.0.0] - 2026-12-13
 
 ### Added
-- **Unified Connection State Machine (D1)**:
-  - Single-actor `DefaultConnectionManager` managing `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Disconnecting`, and `Failed`.
-  - Prioritized disconnect action with forced 3-second hard timeout on native core shutdown.
-  - Absolute cancellation of in-flight connection jobs and suppression of spurious auto-reconnects (`_userRequestedDisconnect`).
-- **Resilient Latency Testing Engine (D2)**:
-  - `DefaultLatencyTester` with bounded concurrency (`Semaphore(6)`), eliminating UI thread starvation and ANRs.
-  - Dual timeouts: 5-second socket handshake timeout and 30-second global batch timeout.
-  - Cancellation token support (`cancel()`) with instant job abortion.
-  - Reactive `StateFlow<BatchTestProgress>` streaming real-time per-server progress.
-  - Strict subscription-level ping isolation (preventing cross-subscription ping triggering).
-  - Batched Room database persistence upon test completion.
-- **Traffic Bypassing & Link Parser Hardening (D3)**:
-  - Extended `LinkParser` to preserve VLESS Reality (`pbk`, `sid`, `spx`, `fp`, `flow`, `alpn`), WebSocket CDN `Host` headers, and Trojan transports.
-  - Hardened sing-box outbound builder with explicit DoH proxy detour (`/dns-query`) and `dns-direct` resolution.
-  - Integrated in-app Connection Doctor tool for exit IP discovery, leak detection, and reachability testing.
-  - Block simulation automated test harness (`scripts/block_simulation_harness.ps1`).
-- **Performance Tuning & Core Benchmark (D4)**:
-  - Default TUN MTU tuned from 9000 to 1500, eliminating cellular packet fragmentation.
-  - Enabled `tcp_fast_open: true` across all TCP outbound profiles (Shadowsocks, VLESS, VMess, Trojan).
-  - Ring buffer in `LibboxCore` converted from `ArrayList` with O(N) shifts to `ArrayDeque(2048)` with O(1) eviction.
-  - Static singleton JSON serializer, reducing GC churn.
-  - Benchmark suite (`scripts/bench/run_benchmarks.ps1`, `benchmark_suite.py`) confirming -53.2% TTFB and -57.6% DNS latency.
-- **Redesigned Material 3 Routing UI & Smart Engine (D5)**:
-  - Elevated Routing to top-level Bottom Navigation (`[Home | Servers | Routing | Tools | Settings]`).
-  - Sticky segmented tabs: `[Rules | Apps | Presets | Test]` with live count badges.
-  - Smart multi-line rule parser (`SmartRuleParser`) auto-detecting domains, dot-suffixes, CIDRs, and package names.
-  - Conflict detection engine (`RuleConflictDetector`) flagging shadowed rules.
-  - Multi-select action banner with bulk delete and bulk action change.
-  - Undo snackbar for rule deletions.
-  - Interactive Route Trace Simulator in `Test` tab.
-  - Full 5-language localization parity across 35 new string keys.
-- **Stress, Soak & Release Hardening (D6)**:
-  - 10,000-event ADB monkey stress test passing with 0 crashes, 0 ANRs, and 0 process deaths.
-  - Soak test runner (`scripts/soak/run_soak_test.ps1`) confirming -1.2% PSS drift and 0 open file descriptor leaks over continuous UI cycling.
-  - Physical device diagnostics scripts (`scripts/collect-debug.sh`, `scripts/collect-debug.ps1`).
-  - Signed release builds (`assembleRelease`) with R8 full optimization and APK Signature Scheme v2 verification.
+- **Complete Android Material 3 Redesign & Theme Engine V2**:
+  - Three original built-in visual directions: **Aurora Glass** (default), **Clean Mono**, and **Soft Material**, plus 15+ theme presets.
+  - Full versioned `ThemeConfig` v2 model (`kotlinx.serialization`) with `.nebulatheme` export/import (optional downscaled wallpaper embedding, schema/size validation, preview before apply).
+  - HSV/HEX color picker, tonal palette generation, favorite/recent colors, wallpaper eyedropper, and automatic **WCAG AA Contrast Guard** (4.5:1 text / 3.0:1 controls).
+  - Customizable Connect Hero styles, Home screen module ordering/visibility/sizes, navigation bar styles & tab ordering, bundled variable fonts (`Inter`, `JetBrains Mono` SIL OFL-1.1) plus local `.ttf`/`.otf` font import, motion budgets, adaptive scrims, lite UI mode, 10-second revert confirmation, and startup crash-loop recovery.
+  - Animated Android 12+ SplashScreen, edge-to-edge layout, predictive back gesture support, tablet/foldable `NavigationRail` & two-pane layouts, **Home Screen Widget** (`NebulaVpnWidgetProvider`), and updated **Quick Settings Tile** (`VpnTileService`).
+- **Windows Desktop v2.0.0 Redesign & Subscription Groups**:
+  - Updated packaged desktop version to `2.0.0` (`Nebula-Setup-2.0.0.exe`, `Nebula-Portable-2.0.0.zip`, `Nebula-2.0.0.msi`, `Nebula-2.0.0.exe`).
+  - Redesigned WCAG AA compliant **Dark**, **AMOLED**, and **Light** themes with a 4-tab Settings Hub and dark/light scrollbar fixes.
+  - Added collapsible **Subscription Groups** (per-subscription server grouping, Refresh Subscription, Batch Ping, Rename/URL Edit, Delete Group, legacy manual-group migration, and `happ://` / `v2rayng://` / `clash://` / `sub://` link parsing).
+  - Added 2-column Home dashboard with Live Exit IP & HTTP 204 Check, uptime timer, fastest-node auto-pick, **Floating Mini-Mode HUD**, **Global Hotkeys** (`Ctrl+Shift+V`, `Ctrl+Shift+N`), **LAN Sharing** with DPAPI-encrypted credentials, and encrypted `.nebulabackup` import/export.
+- **Networking, Core (`sing-box` v1.14.4) & Protocols**:
+  - Added **WireGuard** (sing-box v1.14 top-level `endpoints`), **SOCKS5**, **HTTP/HTTPS**, and **Hysteria 2 Salamander** obfuscation & bandwidth hints across shared `:core`, `:app`, and `:desktop`.
+  - Added **Auto-Select Modes** (`Single`, `URL-Test`, `Fallback`), configurable TLS Fragmentation, GeoSite/GeoIP 1-tap presets (`SagerNet/sing-geosite` / `sing-geoip`), and **Live Connections Inspector** powered by Bearer-authenticated `ClashApiClient`.
+  - Non-destructive Room v2 → v3 database migration (`DatabaseBackupHelper` snapshots in `migration_backups/`).
+  - Live tunnel hot-reload when DNS, MTU, IPv6, QUIC block, Auto-Select, TLS Fragment, LAN Sharing, or Routing rules change.
+
+### Changed & Fixed
+- **Complete Tor Removal from Android**: Removed Tor engine/UI/dependencies from `:app` and `:core` to focus on fast, hardened `sing-box` v1.14.4 operation.
+- **VPN & Latency Regression Fixes**:
+  - Serialized `ProxyVpnService` commands via `Channel<ServiceCommand>` and fixed `/dev/tun` FD duplication leak (`ZERO_TUN_FDS_LEAKED`).
+  - Rebuilt `LatencyTester` / `PingTester` with non-VPN bound `Network` resolution & sockets, loopback/FakeIP guards (`NetworkEnvironment`), accurate `TCP` & `HTTP GET` probes, and structured failure reasons.
+- **Desktop System Tray Sanitizer**: Added `TrayTextSanitizer` to strip unsupported Unicode emoji/flag codepoints from native Win32 tray menu labels, eliminating `□□□□` tofu boxes.
+- **Security & Privacy Hardening Audit**:
+  - Isolated Android widget toggle actions in non-exported `WidgetActionReceiver`; gated debug `nebula://set?...` deep links to `BuildConfig.DEBUG`.
+  - Restricted release `network_security_config.xml` to system CAs only; narrowed `file_paths.xml`.
+  - Added SSRF & payload-bomb guards (`HttpFetchGuard`) for subscription fetching and YAML alias-bomb caps in `ClashYamlParser`.
+  - Encrypted sensitive `wireGuard`, `obfsPassword`, `realityPublicKey`, and `lanSharingPassword` fields at rest on Android (Keystore AES-GCM) and Windows (DPAPI), plus redacted diagnostics sanitization and `VISIBILITY_PRIVATE` lockscreen notifications.
+
+### Verified
+- All JVM unit tests green across `:core`, `:desktop`, and `:app` (`0` failures), Android Lint (`0` Fatal / `0` Error), signed v2 release APKs with embedded `baseline.prof`, and live emulator E2E VPN tunnel harness passing.
 
 ---
 
-## [2.0.0] - 2026-10-24
-
-### Added
-- Official SagerNet sing-box v1.14.4 gomobile core integration (`libbox.aar`).
-- Dynamic `VpnService.Builder` handoff via `PlatformInterface.openTun`.
-- Room Database architecture with 6 entities and Keystore AES-GCM encrypted DataStore.
-- CameraX offline QR code scanner with ZXing.
-- Per-app split tunneling (Global, Bypass, Forward).
-- 5-language localization (English, Russian, Ukrainian, Simplified Chinese, German).
-- OLED Crimson & Cyber Violet themes with custom wallpaper engine and dynamic app icons.
+## [1.2.1] & Earlier Architecture Milestones
+- Initial multi-platform release introducing `:core`, `:app` (`libbox.aar` v1.14.4), `:desktop` Windows client, D1–D8 reliability/latency/benchmarking sweeps, Material 3 Routing (`SmartRuleParser`, `RuleConflictDetector`), 5-language parity (`en`, `ru`, `uk`, `zh-CN`, `de`), and baseline soak testing.
