@@ -1,45 +1,45 @@
-# Nebula v2.0.0 — Android & Windows Desktop
+# Nebula v2.0.0 — Android и Windows
 
-**Nebula v2.0.0** is a major milestone across both **Android** and **Windows**, powered by **sing-box v1.14.4** (`libbox.aar` / `sing-box.exe`) with **100% Kotlin**, zero telemetry, and 5-language localization (`en`, `ru`, `uk`, `zh-CN`, `de`).
+**Nebula v2.0.0** — крупное обновление для **Android** и **Windows** на базе официального ядра **sing-box v1.14.4** (`libbox.aar` / `sing-box.exe`), написанное на **100% Kotlin**, без телеметрии и с полной поддержкой 5 языков (`ru`, `en`, `uk`, `zh-CN`, `de`).
 
 ---
 
-## Highlights
+## Главное в этом релизе
 
 ### Android (`2.0.0`, `versionCode 5`)
-- **Complete Material 3 UI Redesign:** Three built-in visual directions (**Aurora Glass**, **Clean Mono**, **Soft Material**), animated Android 12+ SplashScreen, edge-to-edge layouts, predictive back navigation, and tablet/foldable `NavigationRail` + two-pane layouts.
-- **Theme Engine V2 & `.nebulatheme` Packs:** 15+ presets, HSV/HEX color picker, automatic **WCAG AA Contrast Guard**, custom wallpapers with adaptive scrim, bundled **Inter** + **JetBrains Mono** variable fonts (Cyrillic/Latin) + local `.ttf`/`.otf` import, customizable Connect Hero & Home modules, 10s revert safety banner, and startup crash-loop recovery.
-- **Expanded Core & Features:** Added **WireGuard** (`endpoints`), **SOCKS5**, **HTTP**, **Hysteria 2 Salamander**, **Auto-Select** (`Single` / `URL-Test` / `Fallback`), **TLS Fragmentation**, **Home Screen Widget**, **Quick Settings Tile**, **Live Connections Inspector**, and 1-tap **GeoSite / GeoIP** presets.
-- **Streamlined sing-box Architecture:** Tor removed from Android; non-destructive Room v2 -> v3 migration with automatic pre-migration snapshots; fixed `/dev/tun` FD leak and rebuilt non-VPN bound latency probing.
-- **Security Hardening:** Android Keystore AES-GCM encryption for stored secrets, hardened `network_security_config.xml` & `file_paths.xml`, SSRF guards on subscription imports, and private lockscreen notifications.
+- **Полный редизайн на Material 3:** три фирменных стиля (**Aurora Glass**, **Clean Mono**, **Soft Material**), анимированный SplashScreen (Android 12+), Edge-to-Edge интерфейс, поддержка жеста Predictive Back и адаптивный двухпанельный режим с `NavigationRail` для планшетов.
+- **Theme Engine V2 и `.nebulatheme`:** более 15 готовых тем, HSV/HEX-выбор цвета, автоматический **WCAG AA Contrast Guard**, кастомные обои с адаптивной подложкой, встроенные вариативные шрифты **Inter** и **JetBrains Mono** (полная кириллица) + импорт `.ttf`/`.otf`, настройка главной кнопки и модулей главного экрана, 10-секундный откат рискованных правок и защита от циклов сбоя при запуске.
+- **Новые протоколы и функции:** поддержка **WireGuard** (`endpoints`), **SOCKS5**, **HTTP**, обфускации **Hysteria 2 Salamander**, режимов автовыбора **Auto-Select** (`Single` / `URL-Test` / `Fallback`), **TLS-фрагментации**, **виджета на рабочий стол**, **плитки быстрых настроек**, инспектора **активных подключений** и пресетов **GeoSite / GeoIP** в один клик.
+- **Оптимизация под sing-box:** Tor полностью удалён из Android-версии; выполнена неразрушающая миграция Room v2 → v3 с автосохранением резервной копии, устранена утечка файловых дескрипторов `/dev/tun` и переработан честный пинг серверов в обход VPN.
+- **Усиление безопасности:** шифрование конфиденциальных полей через Android Keystore AES-GCM, строгие `network_security_config.xml` и `file_paths.xml`, защита от SSRF при загрузке подписок и скрытие деталей подключения на экране блокировки.
 
 ### Windows Desktop (`2.0.0`)
-- **UI & Theme Overhaul:** WCAG AA-audited **Dark**, **AMOLED**, and **Light** themes, 4-tab Settings Hub, fixed contrast across all controls and scrollbars.
-- **Collapsible Subscription Groups:** Separate server groups per subscription with per-group **Refresh**, **Batch Ping**, **Edit Name/URL**, **Delete Group**, automatic legacy manual-server group migration, and support for `happ://`, `v2rayng://`, `clash://`, and `sub://` links.
-- **Tray Menu Fix:** Native Win32 system tray labels now sanitize unsupported emoji/flag glyphs (`TrayTextSanitizer`) instead of showing `□□□□` boxes.
-- **Desktop Productivity:** 2-column Home dashboard with **Live Exit IP & HTTP 204 Leak Check**, session uptime, fastest-node auto-pick, **Floating Mini-Mode HUD**, **Global Hotkeys** (`Ctrl+Shift+V`, `Ctrl+Shift+N`), **LAN Sharing** with DPAPI-encrypted proxy credentials, and encrypted `.nebulabackup` backup/restore.
+- **Редизайн интерфейса и тем:** исправленный контраст во всех элементах управления и скроллбарах для **Dark**, **AMOLED** и **Light** тем, удобный 4-вкладочный центр настроек.
+- **Группы подписок:** серверы аккуратно распределяются по сворачиваемым группам (каждая подписка в своей группе) с кнопками **Обновить подписку**, **Пинг группы**, **Изменить имя/ссылку**, **Удалить группу**, автопереносом старых серверов и поддержкой ссылок `happ://`, `v2rayng://`, `clash://`, `sub://`.
+- **Исправление системного трея:** названия серверов в контекстном меню Win32 теперь очищаются от неподдерживаемых эмодзи и флагов (`TrayTextSanitizer`) — больше никаких «квадратиков» (`□□□□`).
+- **Удобство на ПК:** двухколоночный главный экран с **проверкой Exit IP и HTTP 204**, таймером подключения, автовыбором самого быстрого сервера, **плавающим мини-режимом (Mini-Mode HUD)**, **глобальными горячими клавишами** (`Ctrl+Shift+V`, `Ctrl+Shift+N`), **раздачей по LAN** с шифрованием пароля через DPAPI и зашифрованным бэкапом `.nebulabackup`.
 
 ---
 
-## Downloads
+## Скачать файлы
 
-### Android APK (`API 26–35`, Android 8.0+)
-- **`app-arm64-v8a-release.apk`** — **Recommended** for modern 64-bit ARM phones & tablets.
-- **`app-armeabi-v7a-release.apk`** — For older 32-bit ARM devices.
-- **`app-x86_64-release.apk`** — For x86_64 devices and emulators.
-- **`app-universal-release.apk`** — Single universal APK containing all ABIs.
+### Android APK (`Android 8.0+`, API 26–35)
+- **`app-arm64-v8a-release.apk`** — **рекомендуется** для современных 64-битных смартфонов и планшетов.
+- **`app-armeabi-v7a-release.apk`** — для более старых 32-битных ARM-устройств.
+- **`app-x86_64-release.apk`** — для устройств x86_64 и эмуляторов.
+- **`app-universal-release.apk`** — универсальный APK со всеми архитектурами.
 
 ### Windows Desktop (`Windows 10 1809+ / 11 x64`)
-- **`Nebula-Setup-2.0.0.exe`** — **Recommended** Inno Setup installer (bundles self-contained JRE, `sing-box.exe`, and `wintun.dll`).
-- **`Nebula-Portable-2.0.0.zip`** — Portable build; extract and run `Nebula.exe` without installation.
-- **`Nebula-2.0.0.msi`** — Windows MSI installer package.
-- **`Nebula-2.0.0.exe`** — Standalone EXE installer.
+- **`Nebula-Setup-2.0.0.exe`** — **рекомендуемый** установщик Inno Setup (включает встроенную JRE, `sing-box.exe` и `wintun.dll`).
+- **`Nebula-Portable-2.0.0.zip`** — портативная версия: распакуйте и запускайте `Nebula.exe` без установки.
+- **`Nebula-2.0.0.msi`** — установщик формата Windows MSI.
+- **`Nebula-2.0.0.exe`** — автономный EXE-установщик.
 
-> **Windows SmartScreen Note:** Installers are not yet signed with a commercial Authenticode certificate. On first run, click **More info -> Run anyway** if SmartScreen prompts.
+> **Примечание о Windows SmartScreen:** установщики пока не подписаны коммерческим сертификатом Authenticode. При первом запуске нажмите **Подробнее → Выполнить в любом случае**.
 
 ---
 
-## Verify Checksums (`SHA256SUMS-v2.0.0.txt`)
+## Проверка контрольных сумм (`SHA256SUMS-v2.0.0.txt`)
 
 ```powershell
 # PowerShell (Windows)

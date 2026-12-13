@@ -1,34 +1,34 @@
-# Nebula v2.0.0 — Cross-Platform Proxy & VPN Client (Android & Windows)
+# Nebula v2.0.0 — Кроссплатформенный прокси- и VPN-клиент (Android и Windows)
 
-**Nebula** is an open-source, high-performance, privacy-first proxy and VPN client for **Android** and **Windows**, built in **100% Kotlin** with **Jetpack Compose**, **Compose Multiplatform**, and the official [sing-box](https://github.com/SagerNet/sing-box) (`libbox` v1.14.4) core.
+**Nebula** — открытый, быстрый и ориентированный на приватность прокси- и VPN-клиент для **Android** и **Windows**, написанный полностью на **Kotlin** с использованием **Jetpack Compose**, **Compose Multiplatform** и официального ядра [sing-box](https://github.com/SagerNet/sing-box) (`libbox` v1.14.4).
 
-Designed for speed, stability, and full user control, Nebula v2.0.0 delivers a ground-up **Android Material 3 redesign**, a **WCAG AA-audited Windows Desktop 2.0.0 client** with **Subscription Groups**, **Theme Engine V2**, leak-hardened routing, and **zero telemetry**.
+Nebula v2.0.0 создавалась с упором на стабильность, защиту от утечек и полный контроль над интерфейсом и трафиком: масштабный **редизайн Android-приложения на Material 3**, обновлённый **клиент для Windows Desktop v2.0.0** с **группами подписок**, **Theme Engine V2**, продвинутой маршрутизацией и **нулевой телеметрией**.
 
 ---
 
-## Downloads (`v2.0.0`)
+## Скачать (`v2.0.0`)
 
-Download signed installers and APKs from the [GitHub Releases (`v2.0.0`)](https://github.com/gamma228/nebula/releases/tag/v2.0.0) page:
+Готовые установочные пакеты и APK доступны на странице [GitHub Releases (`v2.0.0`)](https://github.com/gamma228/nebula/releases/tag/v2.0.0):
 
 ### Android (8.0+ / API 26–35)
-| Artifact | ABI / Purpose | Notes |
+| Файл | Архитектура / Назначение | Примечание |
 |---|---|---|
-| `app-arm64-v8a-release.apk` | 64-bit ARM (`arm64-v8a`) | **Recommended** for modern Android phones & tablets |
-| `app-armeabi-v7a-release.apk` | 32-bit ARM (`armeabi-v7a`) | Legacy 32-bit ARM devices |
-| `app-x86_64-release.apk` | 64-bit x86 (`x86_64`) | Android emulators & x86_64 devices |
-| `app-universal-release.apk` | Universal multi-ABI | All ABIs bundled in one APK |
+| `app-arm64-v8a-release.apk` | 64-bit ARM (`arm64-v8a`) | **Рекомендуется** для большинства современных смартфонов и планшетов |
+| `app-armeabi-v7a-release.apk` | 32-bit ARM (`armeabi-v7a`) | Для старых 32-разрядных ARM-устройств |
+| `app-x86_64-release.apk` | 64-bit x86 (`x86_64`) | Для эмуляторов Android и устройств x86_64 |
+| `app-universal-release.apk` | Универсальный APK | Все архитектуры в одном файле |
 
-### Windows (10 1809+ / 11 x64)
-| Artifact | Type | Notes |
+### Windows (Windows 10 1809+ / 11 x64)
+| Файл | Тип | Примечание |
 |---|---|---|
-| `Nebula-Setup-2.0.0.exe` | Inno Setup Installer | **Recommended** interactive installer (bundled JRE + `sing-box.exe` + `wintun.dll`) |
-| `Nebula-Portable-2.0.0.zip` | Portable ZIP Archive | Extract anywhere and run `Nebula.exe` |
-| `Nebula-2.0.0.msi` | Windows MSI Package | Standard Windows Installer package |
-| `Nebula-2.0.0.exe` | Standalone EXE Installer | Self-contained executable installer |
+| `Nebula-Setup-2.0.0.exe` | Установщик Inno Setup | **Рекомендуется** для обычной установки (включает JRE, `sing-box.exe` и `wintun.dll`) |
+| `Nebula-Portable-2.0.0.zip` | Портативный ZIP-архив | Распакуйте в любую папку и запускайте `Nebula.exe` без установки |
+| `Nebula-2.0.0.msi` | Пакет Windows MSI | Стандартный MSI-установщик Windows |
+| `Nebula-2.0.0.exe` | Автономный EXE-установщик | Альтернативный одиночный установщик |
 
-### Checksum Verification (`SHA256SUMS-v2.0.0.txt`)
+### Проверка контрольных сумм (`SHA256SUMS-v2.0.0.txt`)
 ```powershell
-# Windows PowerShell
+# PowerShell (Windows)
 Get-FileHash .\Nebula-Setup-2.0.0.exe -Algorithm SHA256
 ```
 ```bash
@@ -38,142 +38,140 @@ sha256sum -c SHA256SUMS-v2.0.0.txt
 
 ---
 
-## What's New in v2.0.0
+## Что нового в v2.0.0
 
-- **Complete Android UI & Architecture Redesign:** Built around three original design directions (**Aurora Glass**, **Clean Mono**, **Soft Material**), a unified 4 dp design system (`DESIGN_SYSTEM.md`), animated Android 12+ SplashScreen, edge-to-edge layouts, predictive back navigation, and tablet/foldable two-pane layouts with `NavigationRail`.
-- **Theme Engine V2 & `.nebulatheme` Packs:** Full HSV/HEX color picker, tonal palette generation, automatic **WCAG AA Contrast Guard** (4.5:1 text / 3.0:1 UI), 15+ built-in presets, custom wallpapers with adaptive scrim & lite mode, bundled variable fonts (`Inter` + `JetBrains Mono` with Cyrillic/Latin support) plus local `.ttf`/`.otf` font import, customizable Home modules & Connect Hero styles, custom navigation bar/tab order, 10-second safety revert banner, and startup crash-loop recovery.
-- **Tor Completely Removed from Android:** Streamlined single-engine Android architecture dedicated to **sing-box v1.14.4** (`libbox.aar`) with non-destructive Room v2 → v3 database migration (`migration_backups/`) and zero Tor UI/dependencies.
-- **Windows Desktop v2.0.0 Overhaul:**
-  - **WCAG AA Dark, AMOLED, and Light Themes** with fixed contrast across all controls and a 4-tab Settings Hub.
-  - **Collapsible Subscription Groups:** Grouped servers per subscription (e.g. multiple VPN providers cleanly separated), per-group **Refresh Subscription**, **Batch Ping**, **Edit Name/URL**, **Delete Group**, and automatic legacy manual-server group migration.
-  - **System Tray Sanitizer & Quick Switching:** Strips unsupported emoji/flags from Win32 native tray fonts (`TrayTextSanitizer`) and displays clean active/inactive server labels without tofu (`□□□□`) boxes.
-  - **Desktop Productivity:** 2-column Home dashboard with Live Exit IP & HTTP 204 Check, Session Uptime, Fastest-Node auto-pick, **Floating Mini-Mode HUD**, **Global Hotkeys** (`Ctrl+Shift+V` connect/disconnect, `Ctrl+Shift+N` cycle fastest node), **LAN Sharing** with DPAPI-encrypted proxy credentials, and encrypted `.nebulabackup` export/import.
-- **Live Tunnel Reliability & Security Hardening:**
-  - Serialized VPN service command channel eliminating reconnect/disconnect race conditions and `/dev/tun` FD leaks (`ZERO_TUN_FDS_LEAKED`).
-  - Non-VPN bound network latency testing (`TCP` handshake & `HTTP GET` probes with FakeIP/loopback guards).
-  - SSRF protection (`HttpFetchGuard`), YAML alias-bomb limits, AES-GCM/Keystore & Windows DPAPI encryption for sensitive outbound keys/passwords, and live hot-reload on settings/routing changes.
-
----
-
-## Key Features
-
-### Core Networking & Protocols (`sing-box` v1.14.4)
-- **Protocols:** **VLESS** (XTLS-Reality, XTLS-Vision, uTLS), **VMess**, **Trojan**, **Shadowsocks** (AEAD / 2022), **Hysteria 2** (with Salamander obfuscation & bandwidth hints), **TUIC v5**, **WireGuard** (sing-box v1.14 `endpoints`), **SOCKS5**, **HTTP/HTTPS**, Direct, and Block outbounds.
-- **Transports & TLS:** TCP, WebSocket (with custom `Host` headers), gRPC, HTTPUpgrade, XHTTP, configurable TLS Fragmentation, and `AutoSelectMode` (`Single` / `URL-Test` / `Fallback`).
-- **Android Core:** Official gomobile `libbox.aar` with `VpnService.Builder` `openTun` hand-off, Always-On VPN support, persistent notification, `VpnTileService` Quick Settings tile, and **Home Screen Widget** (`NebulaVpnWidgetProvider`).
-- **Windows Core:** Bundled `sing-box.exe` (SHA-256 verified via `SingBoxBinaryVerifier`) + `wintun.dll` kernel TUN driver and unprivileged WinINET System Proxy mode with crash-safe registry backup (`system_proxy_state.json`).
-
-### Subscriptions, Import & Grouping
-- **Share Links & Deep Links:** `vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://` / `hysteria2://`, `tuic://`, `wireguard://`, `wg://`, `socks5://`, plus `happ://`, `v2rayng://`, `clash://`, and `sub://` subscription URL parsing.
-- **Formats:** Base64 subscription lists, sing-box JSON, Xray/V2Ray JSON, SIP008 Shadowsocks JSON, and Clash/Mihomo YAML.
-- **Android Import:** Offline QR scanner (CameraX + ZXing), clipboard paste, `.json`/`.yaml`/`.txt` file import, and WorkManager background sync (`SubscriptionSyncWorker`).
-- **Windows Grouping:** Multi-subscription grouping with collapsible headers, server search, latency color badges, and per-group update/ping actions.
-
-### Routing, DNS & Split Tunneling
-- **Smart Rule Engine:** Interactive rules priority list, `SmartRuleParser` (auto-classifies domains, suffixes, IPv4 CIDRs, process names), `RuleConflictDetector`, and live Route Trace Simulator.
-- **GeoSite / GeoIP Rule-Sets:** Built-in 1-tap `SagerNet/sing-geosite` and `SagerNet/sing-geoip` presets plus custom censorship bypass rules (`Russia Direct`, `AdBlock`, `QUIC UDP 443 Reject`, Telegram DC CIDRs).
-- **Split Tunneling:** Per-app Global / Bypass / Forward on Android; per-process (`process_name` / `process_path`) with running-process picker on Windows.
-- **DNS Leak Protection:** DNS hijacking on port 53, remote DoH (`dns-remote` through proxy detour), `ipv4_only` / `prefer_ipv4` / `prefer_ipv6` / `ipv6_only` DNS strategies, and local `dns-direct` handling.
-
-### Diagnostics, Monitoring & Security
-- **Connection Doctor:** Multi-stage checks (Core integrity, Config syntax, Local DNS, Gateway, Remote server handshake, TUN interface, Telegram/YouTube/Cloudflare 204 end-to-end probes) + one-tap redacted diagnostics export.
-- **Live Connections Inspector & Logs:** Real-time authenticated Clash API (`/connections`, `/traffic`) viewer with active socket termination and bounded `ArrayDeque` log stream.
-- **Zero Surveillance:** Zero analytics, telemetry, ads, or Google Play Services dependencies.
-- **On-Device Encryption & Protection:**
-  - Android Keystore AES-GCM (`SecretBox`), encrypted Room/DataStore secrets, `FLAG_SECURE`, Biometric lock, Panic Wipe, `android:usesCleartextTraffic="false"`, and R8 release minification.
-  - Windows DPAPI encryption (`%APPDATA%\Nebula\`), owner-only ACLs on runtime configs, single-instance guard, and encrypted `.nebulabackup` backup/restore.
-- **5-Locale Parity:** **English** (`en`), **Russian** (`ru`), **Ukrainian** (`uk`), **Simplified Chinese** (`zh-CN`), and **German** (`de`), enforced by automated parity unit tests.
+- **Полный редизайн Android-приложения (Material 3):** три фирменных визуальных направления (**Aurora Glass**, **Clean Mono**, **Soft Material**), единая 4 dp дизайн-система (`DESIGN_SYSTEM.md`), анимированный SplashScreen (Android 12+), Edge-to-Edge вёрстка, жест Predictive Back и адаптивный двухпанельный интерфейс с `NavigationRail` для планшетов и складных экранов.
+- **Theme Engine V2 и пакеты `.nebulatheme`:** палитра HSV/HEX, автогенерация тональных цветов, автоматический **WCAG AA Contrast Guard** (4.5:1 для текста / 3.0:1 для элементов управления), 15+ встроенных пресетов, кастомные обои с адаптивной подложкой и Lite-режимом, встроенные вариативные шрифты (`Inter` и `JetBrains Mono` с полной поддержкой кириллицы) + импорт пользовательских `.ttf`/`.otf`, настройка главной кнопки и модулей Home, выбор порядка вкладок, 10-секундное подтверждение рискованных настроек и защита от циклов сбоя.
+- **Полное удаление Tor из Android-клиента:** вся архитектура Android сосредоточена на едином быстром ядре **sing-box v1.14.4** (`libbox.aar`) с неразрушающей миграцией базы Room v2 → v3 (`migration_backups/`) и без лишних зависимостей.
+- **Крупное обновление Windows Desktop v2.0.0:**
+  - **Темы Dark, AMOLED и Light** с проверкой контраста WCAG AA и обновлёнными 4 вкладками настроек.
+  - **Сворачиваемые группы подписок:** серверы распределяются по группам подписок (например, несколько разных провайдеров отдельно), с кнопками **Обновить подписку**, **Пинг группы**, **Редактировать имя/URL**, **Удалить группу**, автоматической миграцией старых серверов и поддержкой ссылок `happ://`, `v2rayng://`, `clash://`, `sub://`.
+  - **Исправление системного трея (`TrayTextSanitizer`):** корректное отображение названий серверов в нативном меню Win32 без «квадратиков» (`□□□□`) вместо эмодзи и флагов.
+  - **Функции для ПК:** двухколоночный экран «Главная» с проверкой текущего Exit IP и HTTP 204, таймер аптайма, автовыбор самого быстрого узла, **плавающий мини-виджет (Mini-Mode HUD)**, **глобальные горячие клавиши** (`Ctrl+Shift+V` подключить/отключить, `Ctrl+Shift+N` следующий быстрый сервер), **раздача по LAN** с шифрованием пароля через Windows DPAPI и зашифрованные бэкапы `.nebulabackup`.
+- **Надёжность туннеля и аудит безопасности:**
+  - Сериализованная очередь команд в `ProxyVpnService` и исправление утечки файловых дескрипторов `/dev/tun` (`ZERO_TUN_FDS_LEAKED`).
+  - Честный пинг в обход активного VPN через физический сетевой интерфейс (`TCP` и `HTTP GET` с защитой от FakeIP и loopback).
+  - Защита от SSRF при загрузке подписок (`HttpFetchGuard`), защита парсера YAML от alias-бомб, шифрование чувствительных ключей/паролей в Android Keystore (AES-GCM) и Windows DPAPI, а также мгновенная горячая перезагрузка туннеля при изменении настроек.
 
 ---
 
-## Architecture
+## Основные возможности
+
+### Сетевое ядро и протоколы (`sing-box` v1.14.4)
+- **Протоколы:** **VLESS** (XTLS-Reality, XTLS-Vision, uTLS), **VMess**, **Trojan**, **Shadowsocks** (AEAD / 2022), **Hysteria 2** (с обфускацией Salamander и лимитами полосы), **TUIC v5**, **WireGuard** (через `endpoints` sing-box v1.14), **SOCKS5**, **HTTP/HTTPS**, Direct и Block.
+- **Транспорты и TLS:** TCP, WebSocket (включая кастомный `Host`), gRPC, HTTPUpgrade, XHTTP, настраиваемая TLS-фрагментация и режимы автовыбора (`Single` / `URL-Test` / `Fallback`).
+- **Android:** официальный gomobile `libbox.aar`, `VpnService.Builder`, поддержка Always-On VPN, постоянное уведомление со скоростью, плитка быстрых настроек (`VpnTileService`) и **виджет на рабочий стол** (`NebulaVpnWidgetProvider`).
+- **Windows:** встроенный `sing-box.exe` (проверяется по SHA-256 через `SingBoxBinaryVerifier`), драйвер ядра `wintun.dll` для режима TUN и непривилегированный режим системного прокси WinINET с восстановлением реестра при сбое (`system_proxy_state.json`).
+
+### Подписки, импорт и группировка
+- **Ссылки и диплинки:** `vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://` / `hysteria2://`, `tuic://`, `wireguard://`, `wg://`, `socks5://`, а также форматы подписок `happ://`, `v2rayng://`, `clash://` и `sub://`.
+- **Конфигурации:** Base64-подписки, sing-box JSON, Xray/V2Ray JSON, SIP008 Shadowsocks JSON и Clash/Mihomo YAML.
+- **Android:** офлайн QR-сканер (CameraX + ZXing), вставка из буфера обмена, импорт `.json`/`.yaml`/`.txt` файлов, фоновое автообновление через `WorkManager` (`SubscriptionSyncWorker`).
+- **Windows:** группировка по подпискам со сворачиваемыми заголовками, поиском, цветовой индикацией пинга и действиями над каждой группой.
+
+### Маршрутизация, DNS и раздельное туннелирование
+- **Умный движок правил:** приоритетный список правил, `SmartRuleParser` (автораспознавание доменов, суффиксов, IPv4 CIDR и имён процессов), поиск конфликтов (`RuleConflictDetector`) и симулятор трассировки маршрута.
+- **GeoSite / GeoIP:** встроенные пресеты `SagerNet/sing-geosite` и `SagerNet/sing-geoip` в один клик, а также правила обхода блокировок (`Россия напрямую`, `AdBlock`, блокировка `QUIC UDP 443`, подсети Telegram DC).
+- **Раздельное туннелирование:** по приложениям (Глобально / Обход / Проксировать) на Android; по имени и пути процесса (`process_name` / `process_path`) с выбором запущенных процессов на Windows.
+- **Защита от утечек DNS:** перехват DNS на порту 53, удалённый DoH через прокси (`dns-remote`), стратегии `ipv4_only` / `prefer_ipv4` / `prefer_ipv6` / `ipv6_only` и локальный `dns-direct`.
+
+### Диагностика, мониторинг и приватность
+- **Доктор подключения:** пошаговая проверка (целостность ядра, валидность конфига, локальный DNS, шлюз, рукопожатие с сервером, TUN-интерфейс, проверка Telegram/YouTube и Cloudflare 204) + экспорт обезличенного диагностического отчёта.
+- **Активные подключения и логи:** просмотр и закрытие живых соединений через авторизованный Clash API (`/connections`, `/traffic`) и кольцевой буфер логов.
+- **Ноль слежки:** без аналитики, телеметрии, рекламы и зависимостей Google Play Services.
+- **Локальное шифрование:** Android Keystore AES-GCM (`SecretBox`), `FLAG_SECURE`, биометрическая блокировка, кнопка экстренной очистки (Panic Wipe), запрет незашифрованного HTTP по умолчанию и минификация R8; на Windows — шифрование через DPAPI (`%APPDATA%\Nebula\`), ограниченные ACL-права временного конфига и зашифрованный бэкап `.nebulabackup`.
+- **5 языков:** **Русский** (`ru`), **Английский** (`en`), **Украинский** (`uk`), **Китайский упрощённый** (`zh-CN`) и **Немецкий** (`de`) с автопроверкой полноты переводов.
+
+---
+
+## Архитектура проекта
 
 ```
 nebula/
- ├── :core                   Pure Kotlin JVM module (shared between Android & Desktop)
+ ├── :core                   Общий модуль на чистом Kotlin JVM (Android + Desktop)
  │    ├── model              ProxyProfile, RoutingRule, SubscriptionItem, ConnectionState
  │    ├── parser             LinkParser, ClashYamlParser, SingBoxJsonParser, HttpFetchGuard
- │    ├── builder            SingBoxConfigBuilder (sing-box 1.14.x schema)
- │    ├── clash              ClashApiClient (Bearer-authenticated /connections & /proxies)
+ │    ├── builder            SingBoxConfigBuilder (схема sing-box 1.14.x)
+ │    ├── clash              ClashApiClient (аутентификация Bearer для /connections и /proxies)
  │    ├── proxy              LatencyTester, PingTester, ProxyProfileValidator, NetworkEnvironment
  │    ├── routing            SmartRuleParser, RuleConflictDetector
  │    ├── storage            DesktopStorageRepository, BackupManager
  │    ├── theme              ThemeConfig (V2), ContrastGuard, ThemePackageEngine
  │    └── windows            WindowsCoreController, WindowsSystemProxy, SingBoxBinaryVerifier
  │
- ├── :app                    Android application (Jetpack Compose, Material 3, Hilt, Room v3)
+ ├── :app                    Android-приложение (Jetpack Compose, Material 3, Hilt, Room v3)
  │    ├── core/proxy         LibboxCore (libbox.aar), AndroidNetworkEnvironment
  │    ├── vpn                ProxyVpnService, VpnTileService, NebulaVpnWidgetProvider, Workers
- │    ├── data               Room entities/DAOs, DatabaseBackupHelper, Keystore SecretBox DataStore
- │    └── ui                 Home, Servers, Routing, Tools/Doctor, Appearance Hub, Settings
+ │    ├── data               Room сущности/DAO, DatabaseBackupHelper, SecretBox DataStore
+ │    └── ui                 Главная, Серверы, Маршруты, Инструменты/Доктор, Оформление, Настройки
  │
- ├── :desktop                Windows Desktop client (Compose Multiplatform + Skiko + JNA)
- │    ├── state              DesktopAppState, Subscription groups & auto-select management
+ ├── :desktop                Клиент Windows Desktop (Compose Multiplatform + Skiko + JNA)
+ │    ├── state              DesktopAppState, управление группами подписок и автовыбором
  │    ├── tray               DesktopSystemTray, TrayTextSanitizer
  │    ├── hotkey             WindowsGlobalHotkeys (Ctrl+Shift+V / Ctrl+Shift+N)
- │    └── ui                 Home (2-col & Mini HUD), Servers (grouped), Routing, Tools, Settings
+ │    └── ui                 Главная (2 колонки и мини-режим), Серверы, Маршруты, Инструменты, Настройки
  │
- └── packaging/windows/      Inno Setup installer script & Windows branding assets
+ └── packaging/windows/      Скрипт установщика Inno Setup и графика инсталлятора
 ```
 
 ---
 
-## Building from Source
+## Сборка из исходников
 
-### Prerequisites
-- **JDK 17** (e.g. Eclipse Temurin 17).
-- **Android SDK** (API 35, Build Tools `35.0.0`, NDK `28.0.13004108`) for `:app`.
-- **Inno Setup 6** (optional, for compiling `Nebula-Setup-2.0.0.exe` via `packaging/windows/nebula_installer.iss`).
+### Требования
+- **JDK 17** (например, Eclipse Temurin 17).
+- **Android SDK** (API 35, Build Tools `35.0.0`, NDK `28.0.13004108`) для модуля `:app`.
+- **Inno Setup 6** (опционально, для сборки `Nebula-Setup-2.0.0.exe` по `packaging/windows/nebula_installer.iss`).
 
-Create `local.properties` in the repository root for Android builds:
+Для сборки Android создайте `local.properties` в корне проекта:
 ```properties
 sdk.dir=C:/Users/<User>/AppData/Local/Android/Sdk
 ndk.dir=C:/Users/<User>/AppData/Local/Android/Sdk/ndk/28.0.13004108
 ```
 
-### Run All Unit Tests (`:core`, `:desktop`, `:app`)
+### Запуск всех модульных тестов (`:core`, `:desktop`, `:app`)
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17"
 .\gradlew.bat :core:test :desktop:test :app:testDebugUnitTest
 ```
 
-### Build Android APKs
+### Сборка Android APK
 ```powershell
 # Debug APK
 .\gradlew.bat :app:assembleDebug
 
-# Signed Release APKs (configure nebula.release.* in local.properties or env vars)
+# Подписанные Release APK (ключи задаются в local.properties или переменных среды)
 .\gradlew.bat :app:assembleRelease
 ```
-Release outputs are generated under `app/build/outputs/apk/release/` (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`).
+Готовые APK сохраняются в `app/build/outputs/apk/release/` (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`).
 
-### Run & Package Windows Desktop Client
+### Запуск и сборка Windows Desktop
 ```powershell
-# Run Desktop client directly
+# Прямой запуск ПК-версии
 .\gradlew.bat :desktop:run
 
-# Package EXE / MSI / Portable distributables
+# Сборка EXE / MSI / Portable
 .\gradlew.bat :desktop:packageReleaseExe
 .\gradlew.bat :desktop:packageReleaseMsi
 .\gradlew.bat :desktop:createReleaseDistributable
 ```
 
-#### Windows SmartScreen & Antivirus Notes
-Release installers do not yet carry a commercial Authenticode signature, so Windows Defender SmartScreen may display an *"Unknown Publisher"* prompt on first launch (**More info -> Run anyway**). Heuristic antivirus scanners may also inspect `sing-box.exe` / `wintun.dll`; you can verify binary integrity against `SHA256SUMS-v2.0.0.txt` and `SingBoxBinaryVerifier.kt`.
+#### Примечание о Windows SmartScreen и антивирусах
+Установщики не имеют платной цифровой подписи Authenticode, поэтому при первом запуске Windows Defender SmartScreen может показать предупреждение *«Неизвестный издатель»* — нажмите **Подробнее → Выполнить в любом случае**. Эвристические модули антивирусов также могут проверять `sing-box.exe` и `wintun.dll`; проверить подлинность файлов можно по хэшам из `SHA256SUMS-v2.0.0.txt` и `SingBoxBinaryVerifier.kt`.
 
 ---
 
-## Documentation & Verification
+## Документация и проверка качества
 
-- [CHANGELOG.md](CHANGELOG.md) — Release history and detailed v2.0.0 changelog.
-- [PROGRESS.md](PROGRESS.md) — Phase-by-phase engineering and audit log.
-- [VERIFICATION.md](VERIFICATION.md) — Real command outputs, emulator E2E harness logs, and APK verification results.
-- [SECURITY.md](SECURITY.md) — Security model, threat protections, and vulnerability disclosure.
-- [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) — Material 3 token system, WCAG AA contrast rules, typography, and motion budgets.
+- [CHANGELOG.md](CHANGELOG.md) — история версий и список изменений v2.0.0.
+- [PROGRESS.md](PROGRESS.md) — подробный журнал этапов разработки и аудита.
+- [VERIFICATION.md](VERIFICATION.md) — реальные результаты тестов, проверок на эмуляторе и подписей APK.
+- [SECURITY.md](SECURITY.md) — модель безопасности и меры защиты данных.
+- [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) — дизайн-токены Material 3, контраст WCAG AA, типографика и анимации.
 
 ---
 
-## License
+## Лицензия
 
-Nebula is licensed under the **GNU General Public License v3.0 (GPL-3.0)** due to the inclusion of [sing-box](https://github.com/SagerNet/sing-box) / `libbox`.  
-See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full license texts and third-party attributions (including bundled OFL-1.1 fonts).
+Nebula распространяется под лицензией **GNU General Public License v3.0 (GPL-3.0)** в связи с использованием [sing-box](https://github.com/SagerNet/sing-box) / `libbox`.  
+Подробности приведены в файлах [LICENSE](LICENSE) и [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (включая лицензии SIL OFL-1.1 на встроенные шрифты).
