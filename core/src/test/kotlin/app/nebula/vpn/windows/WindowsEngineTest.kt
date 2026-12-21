@@ -6,6 +6,8 @@ import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.RoutingRule
 import app.nebula.vpn.core.model.RuleAction
 import app.nebula.vpn.core.model.RuleType
+import app.nebula.vpn.core.windows.ProxySettingsStore
+import app.nebula.vpn.core.windows.SystemProxyBackup
 import app.nebula.vpn.core.windows.ProcessHelper
 import app.nebula.vpn.core.windows.SingBoxBinaryVerifier
 import app.nebula.vpn.core.windows.WindowsCoreController
@@ -20,8 +22,14 @@ import java.io.File
 
 class WindowsEngineTest {
 
-    private val singBoxExe = File("C:\\Users\\User\\tools\\sing-box.exe")
-    private val wintunDll = File("C:\\Users\\User\\tools\\wintun.dll")
+    private val singBoxExe = File("../desktop/resources/windows-x64/sing-box.exe")
+    private val wintunDll = File(singBoxExe.parentFile, "wintun.dll")
+
+    private class TestSettings : ProxySettingsStore {
+        var current = SystemProxyBackup(0, "", "")
+        override fun read() = current
+        override fun write(settings: SystemProxyBackup) { current = settings }
+    }
 
     @Test
     fun testBinaryHashVerificationPassesOnRealBinaries() {
@@ -45,9 +53,9 @@ class WindowsEngineTest {
     }
 
     @Test
-    fun testSystemProxyRegistryLifecycleAndNotification() {
+    fun testSystemProxyLifecycle() {
         val testDir = File.createTempFile("nebula_proxy_test_", "").apply { delete(); mkdirs() }
-        val proxy = WindowsSystemProxy(testDir)
+        val proxy = WindowsSystemProxy(testDir, TestSettings())
         val initialSettings = proxy.getCurrentSettings()
 
         try {
@@ -73,7 +81,7 @@ class WindowsEngineTest {
     @Test
     fun testStaleStateCleanupAfterCrashSimulation() {
         val testDir = File.createTempFile("nebula_stale_test_", "").apply { delete(); mkdirs() }
-        val proxy = WindowsSystemProxy(testDir)
+        val proxy = WindowsSystemProxy(testDir, TestSettings())
 
         try {
             // Simulate that proxy was enabled and app crashed leaving backup file
@@ -104,12 +112,12 @@ class WindowsEngineTest {
     @Test
     fun testSingBoxSystemProxyModeExecutionAndGracefulStop() = runBlocking {
         val testDir = File.createTempFile("nebula_run_test_", "").apply { delete(); mkdirs() }
-        val proxy = WindowsSystemProxy(testDir)
+        val proxy = WindowsSystemProxy(testDir, TestSettings())
         val controller = WindowsCoreController(
             singBoxBinary = singBoxExe,
             workingDir = testDir,
             systemProxy = proxy,
-            clashApiPort = 9198
+            clashApiPort = 9198, clashApiSecret = "test-only-api-key"
         )
 
         try {
@@ -126,7 +134,7 @@ class WindowsEngineTest {
                     activeProfile = profile,
                     isTunEnabled = false,
                     localPortMixedInbound = 2198,
-                    clashApiPort = 9198,
+                    clashApiPort = 9198, clashApiSecret = "test-only-api-key",
                     fakeDnsEnabled = false,
                     autoDetectInterface = false
                 )
@@ -135,6 +143,7 @@ class WindowsEngineTest {
             val startResult = controller.start(profile, configJson)
             assertTrue("Controller start should succeed: ${startResult.exceptionOrNull()?.message}", startResult.isSuccess)
             assertTrue(controller.connectionState.value is ConnectionState.Connected)
+            assertFalse("Runtime configuration must stay off disk", controller.activeConfigFile.exists())
             assertTrue("Child process should be running", controller.isRunning())
             assertTrue("Windows system proxy should be active", proxy.isProxyEnabled())
 

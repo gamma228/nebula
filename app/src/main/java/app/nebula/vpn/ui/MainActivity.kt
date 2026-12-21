@@ -132,7 +132,7 @@ import app.nebula.vpn.data.repository.SettingsRepository
 import app.nebula.vpn.data.repository.SubscriptionRepository
 import app.nebula.vpn.data.repository.ThemeRepository
 import app.nebula.vpn.data.repository.VpnRepository
-import app.nebula.vpn.ui.appearance.AppearanceScreen
+import app.nebula.vpn.ui.appearance.ThemeHub
 import app.nebula.vpn.ui.appearance.AppearanceViewModel
 import app.nebula.vpn.ui.doctor.DoctorScreen
 import app.nebula.vpn.ui.doctor.DoctorViewModel
@@ -180,9 +180,21 @@ sealed class Screen(
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
+    override fun onStart() {
+        super.onStart()
+        app.nebula.vpn.vpn.TrafficDemand.onStart()
+    }
+
+    override fun onStop() {
+        app.nebula.vpn.vpn.TrafficDemand.onStop()
+        super.onStop()
+    }
+
 
     @Inject
     lateinit var settingsRepository: SettingsRepository
+
+    @Inject lateinit var homeRouting: app.nebula.vpn.data.repository.RoutingRepository
 
     @Inject
     lateinit var themeRepository: ThemeRepository
@@ -236,6 +248,7 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingImportProfileState = mutableStateOf<ProxyProfile?>(null)
     private var pendingImportSubscriptionUrl = mutableStateOf<String?>(null)
+    private val sharedSticker = mutableStateOf<Uri?>(null)
     private val requestedScreenState = mutableStateOf<Screen?>(null)
     private val initialThemeState = mutableStateOf(ThemeRepository.DEFAULT_THEME)
     private val initialOnboardingDoneState = mutableStateOf<Boolean?>(null)
@@ -385,7 +398,7 @@ class MainActivity : AppCompatActivity() {
                 val uiScope = rememberCoroutineScope()
                 val view = LocalView.current
 
-                NebulaTheme(config = activeTheme) {
+                app.nebula.vpn.ui.appearance.InterfaceTheme(activeTheme) {
                 val systemBarDark = !NebulaTheme.colors.isDark
                 SideEffect {
                     WindowCompat.getInsetsController(window, view).apply {
@@ -580,6 +593,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type in setOf(
+                "image/webp", "image/gif", "image/png", "application/x-tgsticker",
+                "application/x-tgs", "application/json", "application/zip")) {
+            val stream = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            if (stream?.scheme == "content") {
+                sharedSticker.value = stream
+                requestedScreenState.value = Screen.Appearance
+                intent.removeExtra(Intent.EXTRA_STREAM)
+            }
+            return
+        }
         intent?.getStringExtra(EXTRA_OPEN_SCREEN)?.let { screenKey ->
             when (screenKey.lowercase()) {
                 "doctor" -> requestedScreenState.value = Screen.Doctor
@@ -838,57 +862,15 @@ class MainActivity : AppCompatActivity() {
                 .fillMaxSize()
                 .background(navColors.background)
         ) {
-            if (hasCustomImage) {
-                val contentScaleMode = when (themeConfig.backgroundFitMode.uppercase()) {
-                    "FIT" -> ContentScale.Fit
-                    "FILL" -> ContentScale.FillBounds
-                    "CENTER" -> ContentScale.Inside
-                    else -> ContentScale.Crop
-                }
-                val canBlur = app.nebula.vpn.ui.theme.DeviceCapabilityDetector.supportsRenderEffect() &&
-                    !themeConfig.liteUiMode &&
-                    themeConfig.backgroundBlurRadius > 0
-                val reduceMotionNow = app.nebula.vpn.ui.theme.LocalReduceMotion.current
-                val parallaxParallaxScale = if (themeConfig.backgroundParallax && !themeConfig.liteUiMode && !reduceMotionNow) {
-                    1.04f + (currentScreen.index * 0.008f)
-                } else 1.0f
-
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(themeConfig.backgroundImageUri)
-                        .size(coil.size.Size(1080, 2400))
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = null,
-                    contentScale = contentScaleMode,
-                    alpha = themeConfig.backgroundOpacity.coerceIn(0.10f, 1.0f),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (parallaxParallaxScale > 1.0f) {
-                                Modifier.scale(parallaxParallaxScale)
-                            } else Modifier
-                        )
-                        .then(
-                            if (canBlur) {
-                                Modifier.blur(themeConfig.backgroundBlurRadius.coerceIn(1, 24).dp)
-                            } else Modifier
-                        )
-                )
-
-                // Adaptive scrim overlay to guarantee WCAG AA readability for all screens (including blur fallback on Lite UI)
-                val baseScrimColor = if (navColors.isDark) Color.Black else Color.White
-                val extraLiteFallback = if (!canBlur && themeConfig.backgroundBlurRadius > 0) 0.14f else 0f
-                val effectiveDim = (themeConfig.backgroundDimAlpha + extraLiteFallback).coerceIn(0.15f, 0.95f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(baseScrimColor.copy(alpha = effectiveDim))
-                )
+            val paused = remember { mutableStateOf(false) }
+            val heroVisible = currentScreen == Screen.Home
+            if (heroVisible || (hasCustomImage && currentScreen != Screen.Appearance)) {
+                val state by homeViewModel.connectionState.collectAsState()
+                app.nebula.vpn.ui.appearance.ThemeBackdrop(themeConfig,
+                    app.nebula.vpn.ui.phone.Phase.of(state), !paused.value, hasCustomImage, currentScreen.index)
             }
-
             Scaffold(
-                containerColor = if (hasCustomImage) Color.Transparent else navColors.background,
+                containerColor = if (hasCustomImage || heroVisible) Color.Transparent else navColors.background,
                 contentWindowInsets = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
                 snackbarHost = {
                     SnackbarHost(
@@ -899,7 +881,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 },
                 bottomBar = {
-                    if (!isWideScreen) {
+                    if (!isWideScreen && currentScreen != Screen.Appearance) {
                         NebulaBottomNav(
                             destinations = topLevelDestinations,
                             selectedId = currentScreen.index.toString(),
@@ -919,7 +901,7 @@ class MainActivity : AppCompatActivity() {
                         .fillMaxSize()
                         .padding(paddingValues)
                 ) {
-                    if (isWideScreen) {
+                    if (isWideScreen && currentScreen != Screen.Appearance) {
                         NebulaNavigationRail(
                             destinations = railDestinations,
                             selectedId = currentScreen.index.toString(),
@@ -937,7 +919,7 @@ class MainActivity : AppCompatActivity() {
 
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         // Unified edge-to-edge sub-screen TopBar
-                        if (isSubScreen) {
+                        if (isSubScreen && currentScreen != Screen.Appearance) {
                             NebulaTopBar(
                                 title = stringResource(currentScreen.titleRes),
                                 onBackClick = { currentScreen = previousTopScreen }
@@ -987,6 +969,12 @@ class MainActivity : AppCompatActivity() {
                             when (targetScreen) {
                                 is Screen.Home -> HomeScreen(
                                     viewModel = homeViewModel,
+                                    servers = hiltViewModel(),
+                                    pauseBackdrop = paused,
+                                    rules = if (homeViewModel.isDemoMode.collectAsState().value)
+                                        demoModeManager.rules.collectAsState().value else
+                                        homeRouting.allRules.collectAsState(initial = emptyList()).value,
+                                    onAppearance = { navigateToSubScreen(Screen.Appearance) },
                                     onNavigateToServers = { navigateToTopScreen(Screen.Servers) },
                                     onNavigateToRouting = { navigateToTopScreen(Screen.Routing) },
                                     onNavigateToSettings = { navigateToTopScreen(Screen.Settings) },
@@ -1022,7 +1010,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 is Screen.Appearance -> {
                                     val appearanceViewModel: AppearanceViewModel = hiltViewModel()
-                                    AppearanceScreen(viewModel = appearanceViewModel)
+                                    ThemeHub(appearanceViewModel, sharedSticker.value, { sharedSticker.value = null }) { currentScreen = previousTopScreen }
                                 }
                                 is Screen.Settings -> {
                                     val settingsViewModel: SettingsViewModel = hiltViewModel()

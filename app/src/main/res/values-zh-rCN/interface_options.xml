@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="interface_daynight"><item>白天</item><item>夜间</item></string-array>
+    <string name="interface_schedule">定时切换</string>
+    <string name="interface_same">请选择不同的时间</string>
+    <string name="interface_home">主屏幕模块</string>
+    <string name="interface_density">服务器列表密度</string>
+    <string-array name="interface_density_modes"><item>紧凑</item><item>适中</item><item>标准</item><item>宽松</item></string-array>
+    <string name="interface_icons">应用图标</string>
+    <string-array name="interface_icon_names"><item>Nebula</item><item>绯红</item><item>紫罗兰</item><item>单色</item><item>隐匿</item><item>笔记</item></string-array>
+    <string name="interface_blur">简化模糊效果</string>
+    <string name="interface_cache">外观缓存</string>
+    <string name="interface_clear">清理临时文件</string>
+    <string name="interface_reset">重置外观</string>
+    <string name="interface_confirm">确认重置主题、定时切换与按钮？已保存的主题、应用图标及 VPN 配置将保留。</string>
+</resources>

@@ -3,42 +3,59 @@ package app.nebula.vpn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 class StringsParityTest {
 
+    private val resourceFiles = listOf(
+        "strings.xml",
+        "phone.xml",
+        "button_studio.xml",
+        "designer.xml",
+        "interface_options.xml"
+    )
+
+    private val localeDirs = mapOf(
+        "ru" to "values-ru",
+        "uk" to "values-uk",
+        "zh-CN" to "values-zh-rCN",
+        "de" to "values-de"
+    )
+
     @Test
     fun testStringsParityAcrossAllFiveLanguages() {
         val rootDir = File("src/main/res")
-        val defaultStringsFile = File(rootDir, "values/strings.xml")
-        val ruStringsFile = File(rootDir, "values-ru/strings.xml")
-        val ukStringsFile = File(rootDir, "values-uk/strings.xml")
-        val zhStringsFile = File(rootDir, "values-zh-rCN/strings.xml")
-        val deStringsFile = File(rootDir, "values-de/strings.xml")
 
-        assertTrue("Default strings file must exist", defaultStringsFile.exists())
-        assertTrue("Russian strings file must exist", ruStringsFile.exists())
-        assertTrue("Ukrainian strings file must exist", ukStringsFile.exists())
-        assertTrue("Chinese strings file must exist", zhStringsFile.exists())
-        assertTrue("German strings file must exist", deStringsFile.exists())
+        for (fileName in resourceFiles) {
+            val defaultFile = File(rootDir, "values/$fileName")
+            assertTrue("Default $fileName must exist", defaultFile.exists())
 
-        val defaultKeys = extractStringKeys(defaultStringsFile)
-        assertTrue("Should have non-empty keys", defaultKeys.isNotEmpty())
+            val defaultStrings = extractStringKeys(defaultFile)
+            val defaultArrays = extractStringArrayCounts(defaultFile)
+            assertTrue(
+                "Default $fileName should have strings or string-arrays",
+                defaultStrings.isNotEmpty() || defaultArrays.isNotEmpty()
+            )
 
-        val locales = mapOf(
-            "ru" to ruStringsFile,
-            "uk" to ukStringsFile,
-            "zh-CN" to zhStringsFile,
-            "de" to deStringsFile
-        )
+            for ((locale, dirName) in localeDirs) {
+                val localizedFile = File(rootDir, "$dirName/$fileName")
+                assertTrue("Locale [$locale] $fileName must exist at ${localizedFile.path}", localizedFile.exists())
 
-        for ((locale, file) in locales) {
-            val keys = extractStringKeys(file)
-            val missing = defaultKeys - keys
-            val extra = keys - defaultKeys
-            assertEquals("Locale [$locale] has missing keys: $missing", emptySet<String>(), missing)
-            assertEquals("Locale [$locale] has extra keys: $extra", emptySet<String>(), extra)
+                val keys = extractStringKeys(localizedFile)
+                val missing = defaultStrings - keys
+                val extra = keys - defaultStrings
+                assertEquals("Locale [$locale] $fileName has missing keys: $missing", emptySet<String>(), missing)
+                assertEquals("Locale [$locale] $fileName has extra keys: $extra", emptySet<String>(), extra)
+
+                val arrays = extractStringArrayCounts(localizedFile)
+                assertEquals(
+                    "Locale [$locale] $fileName string-array keys/lengths mismatch",
+                    defaultArrays,
+                    arrays
+                )
+            }
         }
     }
 
@@ -56,5 +73,21 @@ class StringsParityTest {
             }
         }
         return keys
+    }
+
+    private fun extractStringArrayCounts(file: File): Map<String, Int> {
+        val factory = DocumentBuilderFactory.newInstance()
+        val builder = factory.newDocumentBuilder()
+        val doc = builder.parse(file)
+        val arrayNodes = doc.getElementsByTagName("string-array")
+        val result = mutableMapOf<String, Int>()
+        for (i in 0 until arrayNodes.length) {
+            val el = arrayNodes.item(i) as? Element ?: continue
+            val name = el.getAttribute("name")
+            if (name.isNotBlank()) {
+                result[name] = el.getElementsByTagName("item").length
+            }
+        }
+        return result
     }
 }

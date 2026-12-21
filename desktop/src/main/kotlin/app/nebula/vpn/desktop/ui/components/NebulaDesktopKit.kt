@@ -1,9 +1,14 @@
 package app.nebula.vpn.desktop.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +24,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.nebula.vpn.desktop.i18n.AppLanguage
+import app.nebula.vpn.desktop.i18n.DesktopStrings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -26,11 +40,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,8 +58,8 @@ import androidx.compose.ui.unit.sp
 import app.nebula.vpn.desktop.theme.LocalDesktopSurfaceTokens
 
 /**
- * Unified Desktop Card that always sets explicit surface + onSurface content colors
- * and crisp 1dp border so dark/AMOLED text never falls back to black.
+ * Unified Desktop Card with explicit surface + onSurface content colors,
+ * smooth hover highlight when clickable, and crisp 1dp border.
  */
 @Composable
 fun NebulaCard(
@@ -55,11 +73,31 @@ fun NebulaCard(
 ) {
     val tokens = LocalDesktopSurfaceTokens.current
     val shape = RoundedCornerShape(cornerRadius)
-    val bg = containerColor ?: tokens.cardBackground
-    val border = borderColor ?: tokens.cardBorder
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val baseBg = containerColor ?: tokens.cardBackground
+    val targetBg = if (onClick != null && isHovered) {
+        if (tokens.isDark) tokens.elevatedCardBackground else baseBg.copy(alpha = 0.96f)
+    } else {
+        baseBg
+    }
+    val animatedBg by animateColorAsState(targetBg, animationSpec = tween(140))
+
+    val baseBorder = borderColor ?: tokens.cardBorder
+    val targetBorder = if (onClick != null && isHovered) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    } else {
+        baseBorder
+    }
+    val animatedBorder by animateColorAsState(targetBorder, animationSpec = tween(140))
 
     val cardModifier = if (onClick != null) {
-        modifier.clip(shape).clickable(onClick = onClick)
+        modifier
+            .clip(shape)
+            .hoverable(interactionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
     } else {
         modifier
     }
@@ -67,9 +105,9 @@ fun NebulaCard(
     Card(
         modifier = cardModifier,
         shape = shape,
-        border = BorderStroke(1.dp, border),
+        border = BorderStroke(1.dp, animatedBorder),
         colors = CardDefaults.cardColors(
-            containerColor = bg,
+            containerColor = animatedBg,
             contentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
@@ -93,8 +131,8 @@ fun NebulaSectionTitle(
             if (icon != null) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -102,7 +140,7 @@ fun NebulaSectionTitle(
                         imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
                 Spacer(Modifier.width(10.dp))
@@ -118,6 +156,7 @@ fun NebulaSectionTitle(
                     Text(
                         text = subtitle,
                         fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -138,12 +177,22 @@ fun NebulaToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val hoverBg by animateColorAsState(
+        if (enabled && isHovered) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else Color.Transparent,
+        animationSpec = tween(120)
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
+            .background(hoverBg)
+            .hoverable(interactionSource, enabled = enabled)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(vertical = 6.dp, horizontal = 4.dp),
+            .padding(vertical = 8.dp, horizontal = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -187,15 +236,29 @@ fun NebulaChoiceChip(
     leadingDotColor: Color? = null,
     icon: ImageVector? = null
 ) {
-    val bg = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val targetBg = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    }
+    val bg by animateColorAsState(targetBg, animationSpec = tween(120))
     val fg = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    val border = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val border = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        isHovered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
 
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .border(1.dp, border, RoundedCornerShape(10.dp))
+            .hoverable(interactionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -251,14 +314,23 @@ fun NebulaSegmentedTabs(
     ) {
         tabs.forEachIndexed { idx, title ->
             val selected = idx == selectedIndex
+            val interactionSource = remember { MutableInteractionSource() }
+            val isHovered by interactionSource.collectIsHoveredAsState()
+            val tabBg by animateColorAsState(
+                when {
+                    selected -> MaterialTheme.colorScheme.primary
+                    isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(140)
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primary
-                        else Color.Transparent
-                    )
+                    .background(tabBg)
+                    .hoverable(interactionSource)
+                    .pointerHoverIcon(PointerIcon.Hand)
                     .clickable { onSelect(idx) }
                     .padding(vertical = 8.dp, horizontal = 10.dp),
                 contentAlignment = Alignment.Center
@@ -285,8 +357,10 @@ fun NebulaTextField(
     placeholder: String? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
     singleLine: Boolean = true,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    sensitiveFieldLanguage: AppLanguage? = null
 ) {
+    var revealed by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -295,7 +369,19 @@ fun NebulaTextField(
         placeholder = placeholder?.let { { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)) } },
         leadingIcon = leadingIcon,
         singleLine = singleLine,
-        visualTransformation = visualTransformation,
+        trailingIcon = sensitiveFieldLanguage?.let { language ->
+            {
+                IconButton(onClick = { revealed = !revealed }) {
+                    Icon(
+                        if (revealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        DesktopStrings.get(if (revealed) "secret_hide" else "secret_reveal", language),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        },
+        visualTransformation = if (sensitiveFieldLanguage != null && !revealed)
+            PasswordVisualTransformation() else visualTransformation,
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -330,7 +416,8 @@ fun NebulaBadge(
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             color = tint,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

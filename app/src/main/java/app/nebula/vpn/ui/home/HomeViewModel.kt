@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -208,18 +209,17 @@ class HomeViewModel @Inject constructor(
         }
         if (durationTimerJob == null) {
             durationTimerJob = viewModelScope.launch {
-                while (isActive) {
-                    if (!demoModeManager.isDemoMode.value) {
-                        val state = vpnRepository.connectionState.value
-                        if (state is ConnectionState.Connected) {
-                            val start = state.connectedAt
-                            val now = System.currentTimeMillis()
-                            _realConnectionDurationSeconds.value = if (start > 0L) (now - start) / 1000L else 0L
-                        } else {
-                            _realConnectionDurationSeconds.value = 0L
-                        }
+                combine(vpnRepository.connectionState, demoModeManager.isDemoMode) { state, demo ->
+                    if (demo) null else (state as? ConnectionState.Connected)?.connectedAt
+                }.collectLatest { start ->
+                    if (start == null || start <= 0L) {
+                        _realConnectionDurationSeconds.value = 0L
+                        return@collectLatest
                     }
-                    delay(1000L)
+                    while (isActive) {
+                        _realConnectionDurationSeconds.value = (System.currentTimeMillis() - start).coerceAtLeast(0L) / 1000L
+                        delay(1000L)
+                    }
                 }
             }
         }

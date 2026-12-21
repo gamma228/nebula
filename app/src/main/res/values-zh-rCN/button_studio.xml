@@ -1,0 +1,19 @@
+<resources>
+    <string name="button_title">按钮与贴纸</string>
+    <string name="button_new">新建按钮</string>
+    <string name="button_error">无法加载此按钮，请检查格式和大小。</string>
+    <string name="button_telegram">在 Telegram 中将贴纸文件分享到 Nebula，或保存后在此打开。选择状态槽位即可预览。暂不支持贴纸包链接和视频贴纸。</string>
+    <string name="button_pack">加载 ZIP 包</string>
+    <string name="button_import">导入贴纸</string>
+    <string name="button_unknown">大小未知</string>
+    <string name="button_load">加载</string>
+    <string name="button_format">包含 off、connecting 和 on 文件的 ZIP 压缩包。单个不超过 6 MiB，支持 PNG、WEBP、GIF、矢量 Lottie 或 TGS。</string>
+    <string name="button_size">按钮尺寸</string>
+    <string name="button_apply">应用</string>
+    <string name="button_priority">当前启用了工作室按钮。在工作室中选择“主题”即可恢复主题按钮样式。</string>
+    <string-array name="button_faces"><item>主题</item><item>经典</item><item>玻璃</item><item>极简</item><item>光环</item><item>方碑</item><item>拨动</item><item>拉杆</item><item>水晶</item><item>猫咪</item><item>机器人</item><item>自定义</item></string-array>
+    <string-array name="button_phases"><item>关闭</item><item>连接中</item><item>开启</item></string-array>
+    <string-array name="button_filters"><item>全部</item><item>基础</item><item>机械</item><item>贴纸</item><item>我的</item></string-array>
+    <string-array name="button_sizes"><item>小</item><item>标准</item><item>大</item></string-array>
+    <string name="button_name">按钮名称</string>
+</resources>

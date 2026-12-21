@@ -1,22 +1,45 @@
-# Keep libbox Gomobile classes and JNI proxies
--keep class io.nekohasekai.libbox.** { *; }
--keep interface io.nekohasekai.libbox.** { *; }
--keep class go.** { *; }
--keep interface go.** { *; }
+# Nebula VPN ProGuard / R8 Rules
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 
-# Keep Room generated implementations
--keep class * extends androidx.room.RoomDatabase
--dontwarn androidx.room.paging.**
-
-# Keep Kotlinx Serialization
--keepattributes *Annotation*,InnerClasses
--dontnote kotlinx.serialization.SerializationKt
--keepclassmembers class * {
+# kotlinx.serialization
+-keep,includedescriptorclasses class app.nebula.vpn.core.model.**$$serializer { *; }
+-keepclassmembers class app.nebula.vpn.core.model.** {
     *** Companion;
 }
--keepclasseswithmembers class * {
+-keepclasseswithmembers class app.nebula.vpn.core.model.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep class app.nebula.vpn.core.model.** { *; }
+-keep class app.nebula.vpn.core.theme.** { *; }
 
-# Keep SnakeYAML engine classes if reflected
--keep class org.snakeyaml.engine.** { *; }
+# Appearance / Button Studio serializable models
+-keep,includedescriptorclasses class app.nebula.vpn.ui.appearance.**$$serializer { *; }
+-keepclassmembers class app.nebula.vpn.ui.appearance.** {
+    *** Companion;
+}
+-keep class app.nebula.vpn.ui.appearance.Face { *; }
+-keep class app.nebula.vpn.ui.appearance.ButtonDesign { *; }
+-keep class app.nebula.vpn.ui.appearance.StudioLibrary { *; }
+
+# Lottie vector animations (custom buttons / TGS stickers)
+-keep class com.airbnb.lottie.** { *; }
+-dontwarn com.airbnb.lottie.**
+
+# Room
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class *
+-dontwarn androidx.room.paging.**
+
+# OkHttp / Okio
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.bouncycastle.**
+
+# libbox JNI bindings (sing-box gomobile AAR)
+-keep class io.nekohasekai.libbox.** { *; }
+-keep class go.** { *; }
+-dontwarn io.nekohasekai.libbox.**
+-dontwarn go.**

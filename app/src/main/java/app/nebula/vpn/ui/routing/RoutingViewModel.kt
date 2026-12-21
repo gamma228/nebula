@@ -52,6 +52,13 @@ data class RouteTraceOutput(
     val explanation: String = ""
 )
 
+data class MassImportAppsResult(
+    val importedCount: Int,
+    val matchedInstalledCount: Int,
+    val totalSelectedCount: Int,
+    val switchedToBypass: Boolean
+)
+
 @HiltViewModel
 class RoutingViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -337,12 +344,51 @@ class RoutingViewModel @Inject constructor(
         }
     }
 
-    fun applyMassPackageList(rawText: String) {
-        viewModelScope.launch {
-            val parsed = PackageNameParser.parse(rawText)
-            settingsRepository.setTargetPackages(parsed.toSet())
-            updateAppSelectionState(parsed.toSet())
+    val selectedPackageCount: StateFlow<Int> = settingsRepository.targetPackages
+        .combine(_installedApps) { saved, _ -> saved.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    suspend fun applyMassPackageList(rawText: String, replaceExisting: Boolean = false): MassImportAppsResult {
+        val installedNames = _installedApps.value.map { it.packageName }.toSet()
+        val resolved = PackageNameParser.resolveAgainstInstalled(rawText, installedNames)
+        if (resolved.isEmpty()) {
+            val currentCount = settingsRepository.targetPackages.first().size
+            return MassImportAppsResult(0, 0, currentCount, false)
         }
+        val currentSelected = settingsRepository.targetPackages.first()
+        val merged = if (replaceExisting) resolved.toSet() else (currentSelected + resolved)
+        settingsRepository.setTargetPackages(merged)
+
+        var switchedToBypass = false
+        if (routingMode.value == AppRoutingMode.GLOBAL) {
+            settingsRepository.setRoutingMode(AppRoutingMode.BYPASS_APPS)
+            switchedToBypass = true
+        }
+
+        // Ensure imported exact packages that were not in the current list also remain visible if selected
+        val existingSet = _installedApps.value.map { it.packageName }.toSet()
+        val extraEntries = merged
+            .filter { it !in existingSet && it != context.packageName }
+            .map { pkg -> AppInfoItem(packageName = pkg, appName = pkg, icon = null, isSelected = true) }
+        if (extraEntries.isNotEmpty()) {
+            _installedApps.value = (_installedApps.value + extraEntries)
+                .map { it.copy(isSelected = merged.contains(it.packageName)) }
+                .sortedWith(compareByDescending<AppInfoItem> { it.isSelected }.thenBy { it.appName.lowercase() })
+        } else {
+            updateAppSelectionState(merged)
+        }
+
+        val matchedInstalled = resolved.count { it in installedNames }
+        return MassImportAppsResult(
+            importedCount = resolved.size,
+            matchedInstalledCount = matchedInstalled,
+            totalSelectedCount = merged.size,
+            switchedToBypass = switchedToBypass
+        )
+    }
+
+    suspend fun getExportedPackagesText(): String {
+        return settingsRepository.targetPackages.first().sorted().joinToString("\n")
     }
 
     // Presets
@@ -445,38 +491,71 @@ class RoutingViewModel @Inject constructor(
             _isLoadingApps.value = true
             try {
                 val pm = context.packageManager
-                val intent = Intent(Intent.ACTION_MAIN, null).apply {
-                    addCategory(Intent.CATEGORY_LAUNCHER)
-                }
-                val resolveInfos = try {
-                    pm.queryIntentActivities(intent, 0)
-                } catch (_: Exception) {
-                    emptyList()
-                }
                 val selectedPackages = try {
                     settingsRepository.targetPackages.first()
                 } catch (_: Exception) {
                     emptySet()
                 }
 
-                // Defer icon decoding to lazy per-row loading (appIconCache) to avoid startup RAM spikes
-                val apps = resolveInfos.mapNotNull { ri ->
-                    val pkgName = ri.activityInfo?.packageName ?: return@mapNotNull null
-                    if (pkgName == context.packageName) null
-                    else {
-                        val label = try {
-                            ri.loadLabel(pm).toString()
-                        } catch (_: Exception) {
-                            pkgName
+                // Collect launcher apps first for clean user-facing labels
+                val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                }
+                val launcherMap = linkedMapOf<String, String>()
+                try {
+                    for (ri in pm.queryIntentActivities(launcherIntent, 0)) {
+                        val pkg = ri.activityInfo?.packageName ?: continue
+                        if (pkg == context.packageName) continue
+                        val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(pkg)
+                        launcherMap.putIfAbsent(pkg, label)
+                    }
+                } catch (_: Exception) {}
+
+                // Also include installed user apps & selected system packages so imports like ru.yandex.* always match
+                val allAppsMap = LinkedHashMap<String, AppInfoItem>()
+                for ((pkg, label) in launcherMap) {
+                    allAppsMap[pkg] = AppInfoItem(
+                        packageName = pkg,
+                        appName = label,
+                        icon = null,
+                        isSelected = selectedPackages.contains(pkg)
+                    )
+                }
+                try {
+                    val installed = pm.getInstalledApplications(0)
+                    for (appInfo in installed) {
+                        val pkg = appInfo.packageName ?: continue
+                        if (pkg == context.packageName || allAppsMap.containsKey(pkg)) continue
+                        val isSystem = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                        val isUpdatedSystem = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                        if (!isSystem || isUpdatedSystem || selectedPackages.contains(pkg)) {
+                            val label = runCatching { pm.getApplicationLabel(appInfo).toString() }.getOrDefault(pkg)
+                            allAppsMap[pkg] = AppInfoItem(
+                                packageName = pkg,
+                                appName = label,
+                                icon = null,
+                                isSelected = selectedPackages.contains(pkg)
+                            )
                         }
-                        AppInfoItem(
-                            packageName = pkgName,
-                            appName = label,
+                    }
+                } catch (_: Exception) {}
+
+                // Keep any saved packages that are not currently installed visible as selected
+                for (pkg in selectedPackages) {
+                    if (pkg != context.packageName && !allAppsMap.containsKey(pkg)) {
+                        allAppsMap[pkg] = AppInfoItem(
+                            packageName = pkg,
+                            appName = pkg,
                             icon = null,
-                            isSelected = selectedPackages.contains(pkgName)
+                            isSelected = true
                         )
                     }
-                }.distinctBy { it.packageName }.sortedBy { it.appName }
+                }
+
+                val apps = allAppsMap.values.sortedWith(
+                    compareByDescending<AppInfoItem> { it.isSelected }
+                        .thenBy { it.appName.lowercase() }
+                )
 
                 withContext(Dispatchers.Main) {
                     _installedApps.value = apps

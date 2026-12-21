@@ -11,6 +11,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 @Serializable
 data class VersionedProfilesFile(
@@ -46,7 +48,7 @@ data class VersionedSubscriptionsFile(
 
 @Serializable
 data class DesktopSettings(
-    val schemaVersion: Int = 3,
+    val schemaVersion: Int = 4,
     val languageCode: String = "ru",
     val themeMode: String = "DARK", // "DARK", "AMOLED", "LIGHT", "SYSTEM"
     val surfaceStyle: String = "GLASS", // "SOLID", "GLASS", "OUTLINED"
@@ -67,7 +69,7 @@ data class DesktopSettings(
     val fragmentEnabled: Boolean = true,
     val sniSpoofPreset: String = "rutube.ru",
     val remoteDnsUrl: String = "https://1.1.1.1/dns-query",
-    val fakeDnsEnabled: Boolean = true,
+    val fakeDnsEnabled: Boolean = false,
     val disableIpv6: Boolean = true,
     val killSwitchEnabled: Boolean = false,
     val tunMtu: Int = 1400,
@@ -104,6 +106,20 @@ class DesktopStorageRepository(
         }
     }
 
+    // Build the complete encrypted document before replacing the last good version.
+    private fun File.replaceContents(contents: String) {
+        val temp = File.createTempFile("nebula-", ".tmp", baseDir)
+        try {
+            temp.outputStream().use {
+                it.write(contents.toByteArray(Charsets.UTF_8))
+                it.fd.sync()
+            }
+            Files.move(temp.toPath(), toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            temp.delete()
+        }
+    }
+
     override suspend fun getAllProfiles(): List<ProxyProfile> = withContext(Dispatchers.IO) {
         mutex.withLock {
             readProfilesLocked()
@@ -136,6 +152,12 @@ class DesktopStorageRepository(
                 current[p.id] = p
             }
             writeProfilesLocked(current.values.toList())
+        }
+    }
+
+    suspend fun replaceAllProfiles(profiles: List<ProxyProfile>): Unit = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            writeProfilesLocked(profiles)
         }
     }
 
@@ -201,49 +223,41 @@ class DesktopStorageRepository(
         }
     }
 
-    suspend fun getAllSubscriptions(): List<DesktopSubscription> = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            if (!subscriptionsFile.exists()) return@withLock emptyList()
-            try {
-                json.decodeFromString<VersionedSubscriptionsFile>(subscriptionsFile.readText()).subscriptions
-            } catch (_: Exception) {
-                emptyList()
-            }
+    private fun readSubscriptionsLocked(): List<DesktopSubscription> {
+        if (!subscriptionsFile.exists()) return emptyList()
+        val data = json.decodeFromString<VersionedSubscriptionsFile>(subscriptionsFile.readText())
+        require(data.schemaVersion in 1..2)
+        if (data.schemaVersion == 1) {
+            // Previous releases stored complete subscription URLs, including access tokens.
+            writeSubscriptionsLocked(data.subscriptions)
+            return data.subscriptions
         }
+        return data.subscriptions.map { it.copy(url = cipher.decrypt(it.url)) }
+    }
+
+    private fun writeSubscriptionsLocked(items: List<DesktopSubscription>) {
+        val stored = items.map { it.copy(url = cipher.encrypt(it.url)) }
+        subscriptionsFile.replaceContents(json.encodeToString(VersionedSubscriptionsFile(2, stored)))
+    }
+
+    suspend fun getAllSubscriptions(): List<DesktopSubscription> = withContext(Dispatchers.IO) {
+        mutex.withLock { readSubscriptionsLocked() }
     }
 
     suspend fun saveSubscription(sub: DesktopSubscription): Unit = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val current = if (subscriptionsFile.exists()) {
-                try {
-                    json.decodeFromString<VersionedSubscriptionsFile>(subscriptionsFile.readText()).subscriptions.toMutableList()
-                } catch (_: Exception) {
-                    mutableListOf()
-                }
-            } else {
-                mutableListOf()
-            }
+            val current = readSubscriptionsLocked().toMutableList()
             val idx = current.indexOfFirst { it.id == sub.id }
             if (idx >= 0) current[idx] = sub else current.add(sub)
-            subscriptionsFile.writeText(json.encodeToString(VersionedSubscriptionsFile(subscriptions = current)))
+            writeSubscriptionsLocked(current)
         }
     }
 
     suspend fun deleteSubscription(id: String): Unit = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val current = if (subscriptionsFile.exists()) {
-                try {
-                    json.decodeFromString<VersionedSubscriptionsFile>(subscriptionsFile.readText()).subscriptions
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            } else {
-                emptyList()
-            }
-            subscriptionsFile.writeText(
-                json.encodeToString(VersionedSubscriptionsFile(subscriptions = current.filter { it.id != id }))
-            )
+            val current = readSubscriptionsLocked()
             val remainingProfiles = readProfilesLocked().filter { it.subscriptionId != id }
+            writeSubscriptionsLocked(current.filter { it.id != id })
             writeProfilesLocked(remainingProfiles)
         }
     }
@@ -256,69 +270,49 @@ class DesktopStorageRepository(
         }
     }
 
+    private fun readSettingsLocked(): DesktopSettings {
+        if (!settingsFile.exists()) return DesktopSettings()
+        val stored = json.decodeFromString<DesktopSettings>(settingsFile.readText())
+        val settings = stored.copy(lanSharingPassword = cipher.decrypt(stored.lanSharingPassword))
+        val current = if (settings.schemaVersion < 4) settings.copy(schemaVersion = 4, fakeDnsEnabled = false)
+            else settings
+        if (current != settings || stored.lanSharingPassword.startsWith("PLAIN:")) writeSettingsLocked(current)
+        return current
+    }
+
+    private fun writeSettingsLocked(settings: DesktopSettings) {
+        val stored = settings.copy(lanSharingPassword = cipher.encrypt(settings.lanSharingPassword))
+        settingsFile.replaceContents(json.encodeToString(stored))
+    }
+
     suspend fun getSettings(): DesktopSettings = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            if (!settingsFile.exists()) return@withLock DesktopSettings()
-            try {
-                val parsed = json.decodeFromString<DesktopSettings>(settingsFile.readText())
-                parsed.copy(
-                    lanSharingPassword = if (parsed.lanSharingPassword.isNotBlank()) {
-                        cipher.decrypt(parsed.lanSharingPassword)
-                    } else ""
-                )
-            } catch (e: Exception) {
-                DesktopSettings()
-            }
-        }
+        mutex.withLock { readSettingsLocked() }
     }
 
     suspend fun updateSettings(transform: (DesktopSettings) -> DesktopSettings): DesktopSettings = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val current = if (settingsFile.exists()) {
-                try {
-                    val parsed = json.decodeFromString<DesktopSettings>(settingsFile.readText())
-                    parsed.copy(
-                        lanSharingPassword = if (parsed.lanSharingPassword.isNotBlank()) {
-                            cipher.decrypt(parsed.lanSharingPassword)
-                        } else ""
-                    )
-                } catch (e: Exception) {
-                    DesktopSettings()
-                }
-            } else {
-                DesktopSettings()
-            }
-            val updated = transform(current)
-            val toPersist = updated.copy(
-                lanSharingPassword = if (updated.lanSharingPassword.isNotBlank()) {
-                    cipher.encrypt(updated.lanSharingPassword)
-                } else ""
-            )
-            settingsFile.writeText(json.encodeToString(toPersist))
-            updated
-        }
+        mutex.withLock { transform(readSettingsLocked()).also(::writeSettingsLocked) }
     }
 
     private fun readProfilesLocked(): List<ProxyProfile> {
         if (!profilesFile.exists()) return emptyList()
-        return try {
-            val raw = profilesFile.readText()
-            val data = json.decodeFromString<VersionedProfilesFile>(raw)
-            data.profiles.map { p ->
-                p.copy(
-                    authSecret = cipher.decrypt(p.authSecret),
-                    obfsPassword = cipher.decrypt(p.obfsPassword),
-                    tls = p.tls.copy(
-                        realityPublicKey = cipher.decrypt(p.tls.realityPublicKey)
-                    ),
-                    wireGuard = p.wireGuard.copy(
-                        preSharedKey = cipher.decrypt(p.wireGuard.preSharedKey)
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            emptyList()
+        val data = json.decodeFromString<VersionedProfilesFile>(profilesFile.readText())
+        require(data.schemaVersion in 1..2)
+        val profiles = data.profiles.map { p ->
+            p.copy(
+                authSecret = cipher.decrypt(p.authSecret),
+                obfsPassword = cipher.decrypt(p.obfsPassword),
+                transport = if (data.schemaVersion == 1) p.transport else
+                    p.transport.copy(path = cipher.decrypt(p.transport.path)),
+                tls = p.tls.copy(
+                    realityPublicKey = cipher.decrypt(p.tls.realityPublicKey),
+                    realityShortId = if (data.schemaVersion == 1) p.tls.realityShortId else
+                        cipher.decrypt(p.tls.realityShortId)
+                ),
+                wireGuard = p.wireGuard.copy(preSharedKey = cipher.decrypt(p.wireGuard.preSharedKey))
+            )
         }
+        if (data.schemaVersion == 1) writeProfilesLocked(profiles, data.selectedProfileId)
+        return profiles
     }
 
     private fun writeProfilesLocked(profiles: List<ProxyProfile>, selectedId: String? = null) {
@@ -326,7 +320,9 @@ class DesktopStorageRepository(
             p.copy(
                 authSecret = cipher.encrypt(p.authSecret),
                 obfsPassword = cipher.encrypt(p.obfsPassword),
+                transport = p.transport.copy(path = cipher.encrypt(p.transport.path)),
                 tls = p.tls.copy(
+                    realityShortId = cipher.encrypt(p.tls.realityShortId),
                     realityPublicKey = cipher.encrypt(p.tls.realityPublicKey)
                 ),
                 wireGuard = p.wireGuard.copy(
@@ -341,22 +337,16 @@ class DesktopStorageRepository(
         } else null)
 
         val fileData = VersionedProfilesFile(
-            schemaVersion = 1,
+            schemaVersion = 2,
             selectedProfileId = currentSelected,
             profiles = encryptedProfiles
         )
-        profilesFile.writeText(json.encodeToString(fileData))
+        profilesFile.replaceContents(json.encodeToString(fileData))
     }
 
     private fun readRulesLocked(): List<RoutingRule> {
         if (!rulesFile.exists()) return emptyList()
-        return try {
-            val raw = rulesFile.readText()
-            val data = json.decodeFromString<VersionedRulesFile>(raw)
-            data.rules
-        } catch (e: Exception) {
-            emptyList()
-        }
+        return json.decodeFromString<VersionedRulesFile>(rulesFile.readText()).rules
     }
 
     private fun writeRulesLocked(rules: List<RoutingRule>) {
@@ -364,6 +354,6 @@ class DesktopStorageRepository(
             schemaVersion = 1,
             rules = rules
         )
-        rulesFile.writeText(json.encodeToString(fileData))
+        rulesFile.replaceContents(json.encodeToString(fileData))
     }
 }

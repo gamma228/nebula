@@ -1,0 +1,19 @@
+<resources>
+    <string name="button_title">Buttons &amp; stickers</string>
+    <string name="button_new">New button</string>
+    <string name="button_error">Could not load this button. Check format and size.</string>
+    <string name="button_telegram">In Telegram, share a sticker file with Nebula or save it and open it here. Choose a slot to preview it. Sticker set links and video stickers are not supported.</string>
+    <string name="button_pack">Load ZIP pack</string>
+    <string name="button_import">Import sticker</string>
+    <string name="button_unknown">Size unavailable</string>
+    <string name="button_load">Load</string>
+    <string name="button_format">ZIP with off, connecting and on files. Up to 6 MiB each. PNG, WEBP, GIF, vector Lottie or TGS.</string>
+    <string name="button_size">Button size</string>
+    <string name="button_apply">Apply</string>
+    <string name="button_priority">The studio button is active. Select “Theme” in the studio to use this style.</string>
+    <string-array name="button_faces"><item>Theme</item><item>Classic</item><item>Glass</item><item>Minimal</item><item>Aura</item><item>Monolith</item><item>Toggle</item><item>Lever</item><item>Crystal</item><item>Cat</item><item>Robot</item><item>Custom</item></string-array>
+    <string-array name="button_phases"><item>Off</item><item>Starting</item><item>On</item></string-array>
+    <string-array name="button_filters"><item>All</item><item>Basic</item><item>Mechanical</item><item>Stickers</item><item>Mine</item></string-array>
+    <string-array name="button_sizes"><item>Small</item><item>Normal</item><item>Large</item></string-array>
+    <string name="button_name">Button name</string>
+</resources>

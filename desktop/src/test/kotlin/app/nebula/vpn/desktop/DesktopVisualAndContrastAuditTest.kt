@@ -18,6 +18,8 @@ import app.nebula.vpn.desktop.theme.PaletteGenerator
 import app.nebula.vpn.desktop.theme.buildColorScheme
 import app.nebula.vpn.desktop.tray.TrayTextSanitizer
 import app.nebula.vpn.desktop.ui.DesktopApp
+import app.nebula.vpn.desktop.ui.screens.DoctorItem
+import app.nebula.vpn.desktop.ui.screens.buildDoctorReport
 import app.nebula.vpn.desktop.ui.components.MiniModeWidget
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -154,8 +156,25 @@ class DesktopVisualAndContrastAuditTest {
     }
 
     @Test
+    fun doctorReportContainsOnlySummaryChecks() {
+        val temp = java.nio.file.Files.createTempDirectory("nebula-report-").toFile()
+        val state = DesktopAppState(workingDir = temp)
+        try {
+            val report = buildDoctorReport(state, listOf(
+                DoctorItem("Proxy Server Reachability (private.example:443)", "private-endpoint", false),
+                DoctorItem("Local Inbound Port (127.0.0.1:8080)", "private-file-path", true)
+            ))
+            assertTrue("[FAIL] Proxy Server Reachability" in report)
+            assertFalse("private" in report || "127.0.0.1" in report || "RECENT LOGS" in report)
+        } finally {
+            state.dispose()
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun renderAllRedesignedScreensToScreenshots() {
-        val outDir = File("C:/Users/User/.gemini/antigravity/brain/733adc2f-8452-4988-8393-aacf6cc68a82/scratch/desktop_shots")
+        val outDir = File("build/reports/nebula-ui")
         outDir.mkdirs()
 
         val tempWorkDir = File.createTempFile("nebula_desktop_render_", "")
@@ -221,9 +240,9 @@ class DesktopVisualAndContrastAuditTest {
             kotlinx.coroutines.delay(150)
         }
 
-        fun capture(filename: String, configure: () -> Unit) {
+        fun capture(filename: String, width: Int = 1100, height: Int = 720, configure: () -> Unit) {
             configure()
-            val scene = ImageComposeScene(width = 1100, height = 720) {
+            val scene = ImageComposeScene(width = width, height = height) {
                 DesktopApp(state)
             }
             try {
@@ -248,9 +267,32 @@ class DesktopVisualAndContrastAuditTest {
                     city = "Frankfurt",
                     isp = "Hetzner Online",
                     http204Ms = 41,
-                    viaTunnel = true
+                    viaTunnel = false
                 )
                 state.currentScreen = NavScreen.HOME
+            }
+            state.connectionMode = "TUN"
+            state.killSwitchEnabled = true
+            val blockedScene = ImageComposeScene(width = 905, height = 750) {
+                app.nebula.vpn.desktop.theme.DesktopTheme(
+                    mode = state.currentThemeMode, preset = state.currentThemePreset,
+                    customAccentHex = state.customAccentHex, surfaceStyle = state.surfaceStyle, hasWallpaper = false
+                ) {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        app.nebula.vpn.desktop.ui.screens.HomeScreen(
+                            state, app.nebula.vpn.core.model.ConnectionState.Failed("test"),
+                            app.nebula.vpn.core.windows.ProtectionState.LOCKED
+                        )
+                    }
+                }
+            }
+            try {
+                val png = blockedScene.render(100_000_000L).encodeToData(EncodedImageFormat.PNG)!!
+                File(outDir, "01b_recovery.png").writeBytes(png.bytes)
+            } finally {
+                blockedScene.close()
+                state.connectionMode = "SYSTEM_PROXY"
+                state.killSwitchEnabled = false
             }
             capture("02_settings_appearance_oled.png") {
                 state.currentThemeMode = ThemeMode.AMOLED
@@ -296,6 +338,18 @@ class DesktopVisualAndContrastAuditTest {
                 state.currentThemePreset = DesktopThemePreset.EMERALD_CYBER
                 state.currentScreen = NavScreen.HOME
             }
+
+            capture("08_home_de_small.png", 940, 600) {
+                state.currentLanguage = AppLanguage.DE
+                state.currentThemeMode = ThemeMode.DARK
+                state.currentThemePreset = DesktopThemePreset.NORDIC_FROST
+                state.exitIpInfo = null
+            }
+            capture("09_home_zh.png", 1024, 660) {
+                state.currentLanguage = AppLanguage.ZH
+                state.currentThemePreset = DesktopThemePreset.CYBER_VIOLET
+            }
+            state.currentLanguage = AppLanguage.RU
 
             // Capture compact Mini-Mode HUD widget
             state.currentThemeMode = ThemeMode.AMOLED

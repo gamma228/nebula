@@ -163,12 +163,12 @@ data class ThemeConfig(
     val connectAnimationSpeed: Float = 1.0f,
     val homeLayoutPreset: HomeLayoutPreset = HomeLayoutPreset.CLASSIC,
     val homeModuleOrder: List<String> = listOf(
-        "TELEMETRY_HEADER",
         "CONNECT_CONTROL",
-        "QUICK_ACTIONS",
-        "BANDWIDTH_CHART",
         "SERVER_CARD",
+        "TELEMETRY_HEADER",
+        "BANDWIDTH_CHART",
         "SUBSCRIPTION_CARD",
+        "QUICK_ACTIONS",
         "IP_INFO"
     ),
     val homeModuleVisibility: Map<String, Boolean> = emptyMap(),
@@ -193,6 +193,9 @@ data class ThemeConfig(
     val backgroundDimAlpha: Float = 0.3f,
     val backgroundOpacity: Float = 1.0f,
     val backgroundParallax: Boolean = false,
+    val scenery: Scenery = Scenery.FLOW,
+    val connectedButtonHex: String? = null,
+    val connectedStatusHex: String? = null,
     val backgroundAnimated: Boolean = false
 ) {
     /**
@@ -325,6 +328,11 @@ data class ThemeConfig(
         }
         return copy(
             version = 2,
+            // Only replace the untouched legacy layout. Preserve user-arranged widgets.
+            homeModuleOrder = if (homeModuleOrder == listOf("TELEMETRY_HEADER", "CONNECT_CONTROL",
+                    "QUICK_ACTIONS", "BANDWIDTH_CHART", "SERVER_CARD", "SUBSCRIPTION_CARD", "IP_INFO")
+                && homeModuleVisibility.isEmpty() && homeModuleSizes.isEmpty()
+            ) ThemeConfig().homeModuleOrder else homeModuleOrder,
             direction = migratedDirection,
             surfaceStyle = migratedSurface
         ).clamped()
@@ -340,3 +348,6 @@ data class NebulaThemePackage(
     val config: ThemeConfig,
     val embeddedWallpaperBase64: String? = null
 )
+
+@Serializable
+enum class Scenery { FLOW, GRADIENT, GLOW, MESH, SILK, SPACE, SAKURA, SNOW, MATRIX, PLAIN }

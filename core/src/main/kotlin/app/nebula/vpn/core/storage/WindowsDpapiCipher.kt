@@ -20,36 +20,27 @@ object WindowsDpapiCipher : SecretCipher {
 
     override fun encrypt(plainText: String): String {
         if (plainText.isEmpty()) return ""
+        check(isWindows) { "Windows credential protection is unavailable" }
+        val data = plainText.toByteArray(StandardCharsets.UTF_8)
         return try {
-            if (isWindows) {
-                val data = plainText.toByteArray(StandardCharsets.UTF_8)
-                val encrypted = Crypt32Util.cryptProtectData(data)
-                "DPAPI:" + Base64.getEncoder().encodeToString(encrypted)
-            } else {
-                "PLAIN:" + plainText
-            }
-        } catch (e: Exception) {
-            System.err.println("[WARN DPAPI] Encryption failed, falling back: ${e.message}")
-            "PLAIN:" + plainText
+            val encrypted = Crypt32Util.cryptProtectData(data)
+            check(encrypted.isNotEmpty())
+            "DPAPI:" + Base64.getEncoder().encodeToString(encrypted)
+        } finally {
+            data.fill(0)
         }
     }
 
     override fun decrypt(cipherText: String): String {
-        if (cipherText.isEmpty()) return ""
+        // Read legacy entries, but never create new plaintext entries.
+        if (!cipherText.startsWith("DPAPI:")) return cipherText.removePrefix("PLAIN:")
+        check(isWindows) { "Windows credential protection is unavailable" }
+        val encrypted = Base64.getDecoder().decode(cipherText.removePrefix("DPAPI:"))
+        val data = Crypt32Util.cryptUnprotectData(encrypted)
         return try {
-            if (cipherText.startsWith("DPAPI:") && isWindows) {
-                val rawBase64 = cipherText.removePrefix("DPAPI:")
-                val encrypted = Base64.getDecoder().decode(rawBase64)
-                val decrypted = Crypt32Util.cryptUnprotectData(encrypted)
-                String(decrypted, StandardCharsets.UTF_8)
-            } else if (cipherText.startsWith("PLAIN:")) {
-                cipherText.removePrefix("PLAIN:")
-            } else {
-                cipherText
-            }
-        } catch (e: Exception) {
-            System.err.println("[WARN DPAPI] Decryption failed: ${e.message}")
-            cipherText
+            String(data, StandardCharsets.UTF_8)
+        } finally {
+            data.fill(0)
         }
     }
 }

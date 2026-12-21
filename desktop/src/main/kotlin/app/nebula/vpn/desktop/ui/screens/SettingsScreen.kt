@@ -16,7 +16,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
@@ -39,13 +41,14 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import app.nebula.vpn.core.windows.ProtectionState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nebula.vpn.core.builder.AutoSelectMode
@@ -76,6 +79,8 @@ import javax.swing.filechooser.FileNameExtensionFilter
 @Composable
 fun SettingsScreen(state: DesktopAppState) {
     val lang = state.currentLanguage
+    val protection by state.controller.protectionState.collectAsState()
+    val fixedServer = state.connectionMode == "TUN" && state.killSwitchEnabled
     val tokens = LocalDesktopSurfaceTokens.current
     val scrollState = rememberScrollState()
 
@@ -112,7 +117,9 @@ fun SettingsScreen(state: DesktopAppState) {
                 color = MaterialTheme.colorScheme.onBackground
             )
             if (statusBanner != null) {
-                NebulaBadge(text = statusBanner!!, tint = tokens.success, backgroundAlpha = 0.18f)
+                NebulaBadge(text = statusBanner!!,
+                    tint = if (statusBanner == DesktopStrings.get("ports_invalid", lang)) MaterialTheme.colorScheme.error else tokens.success,
+                    backgroundAlpha = 0.18f)
             }
         }
 
@@ -373,16 +380,14 @@ fun SettingsScreen(state: DesktopAppState) {
                                 label = DesktopStrings.get("mode_system_proxy", lang),
                                 isSelected = state.connectionMode == "SYSTEM_PROXY",
                                 onClick = {
-                                    state.connectionMode = "SYSTEM_PROXY"
-                                    state.persistSettings(reloadTunnel = true)
+                                    state.selectConnectionMode("SYSTEM_PROXY")
                                 }
                             )
                             NebulaChoiceChip(
                                 label = DesktopStrings.get("mode_tun", lang),
                                 isSelected = state.connectionMode == "TUN",
                                 onClick = {
-                                    state.connectionMode = "TUN"
-                                    state.persistSettings(reloadTunnel = true)
+                                    state.selectConnectionMode("TUN")
                                 }
                             )
                         }
@@ -392,13 +397,13 @@ fun SettingsScreen(state: DesktopAppState) {
                         Spacer(Modifier.height(12.dp))
 
                         Text(
-                            text = DesktopStrings.get("strategy_title", lang),
+                            text = DesktopStrings.get(if (fixedServer) "guard_single" else "strategy_title", lang),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
-                        FlowRow(
+                        if (!fixedServer) FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -548,43 +553,68 @@ fun SettingsScreen(state: DesktopAppState) {
                         HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
                         NebulaToggleRow(
                             title = DesktopStrings.get("settings_killswitch", lang),
-                            subtitle = DesktopStrings.get("settings_killswitch_sub", lang),
-                            checked = state.killSwitchEnabled,
+                            subtitle = DesktopStrings.get("settings_killswitch_sub", lang) +
+                                if (protection != ProtectionState.OFF) " " + DesktopStrings.get("guard_disconnect", lang) else "",
+                            checked = state.killSwitchEnabled && state.connectionMode == "TUN",
+                            enabled = state.connectionMode == "TUN" && protection == ProtectionState.OFF,
                             onCheckedChange = {
                                 state.killSwitchEnabled = it
                                 state.persistSettings(reloadTunnel = true)
                             }
                         )
+                    }
 
-                        Spacer(Modifier.height(10.dp))
-                        HorizontalDivider(color = tokens.cardBorder)
-                        Spacer(Modifier.height(12.dp))
-
-                        Text(
-                            text = DesktopStrings.get("settings_sni_spoof", lang),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = DesktopStrings.get("settings_sni_spoof_sub", lang),
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("rutube.ru", "lk.x5.ru", "gosuslugi.ru", "vk.com", "yandex.ru").forEach { host ->
-                                NebulaChoiceChip(
-                                    label = host,
-                                    isSelected = state.sniSpoofPreset == host,
-                                    onClick = {
-                                        state.sniSpoofPreset = host
-                                        state.persistSettings(reloadTunnel = true)
-                                    }
+                    // Network Safety & Emergency Recovery Card
+                    NebulaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    ) {
+                        NebulaSectionTitle(
+                            title = DesktopStrings.get("network_safety_title", lang),
+                            subtitle = DesktopStrings.get("network_safety_sub", lang),
+                            icon = Icons.Default.Build,
+                            trailing = {
+                                NebulaBadge(
+                                    text = DesktopStrings.get(
+                                        if (state.isRunningAsAdmin) "admin_badge_ok" else "admin_badge_user",
+                                        lang
+                                    ),
+                                    tint = if (state.isRunningAsAdmin) tokens.success else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = {
+                                    state.runEmergencyNetworkRepair { report ->
+                                        statusBanner = if (report.allSucceeded) {
+                                            DesktopStrings.get("repair_network_ok", lang)
+                                        } else {
+                                            DesktopStrings.get("repair_network_warn", lang)
+                                        }
+                                    }
+                                },
+                                enabled = !state.isRepairingNetwork,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(DesktopStrings.get("repair_network_btn", lang), fontSize = 12.sp)
+                            }
+                            if (!state.isRunningAsAdmin) {
+                                OutlinedButton(
+                                    onClick = { state.openProxySettings() },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(DesktopStrings.get("repair_network_admin_btn", lang), fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -636,14 +666,15 @@ fun SettingsScreen(state: DesktopAppState) {
                         NebulaToggleRow(
                             title = DesktopStrings.get("settings_lan_sharing", lang),
                             subtitle = "${DesktopStrings.get("settings_lan_sharing_sub", lang)} ($localLanIp:${state.lanSharingPort})",
-                            checked = state.lanSharingEnabled,
+                            checked = state.lanSharingEnabled && !fixedServer,
+                            enabled = !fixedServer,
                             onCheckedChange = {
                                 state.lanSharingEnabled = it
                                 state.persistSettings(reloadTunnel = true)
                             }
                         )
 
-                        if (state.lanSharingEnabled) {
+                        if (state.lanSharingEnabled && !fixedServer) {
                             Spacer(Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -657,6 +688,7 @@ fun SettingsScreen(state: DesktopAppState) {
                                 )
                                 NebulaTextField(
                                     value = lanPasswordInput,
+                                    sensitiveFieldLanguage = lang,
                                     onValueChange = { lanPasswordInput = it },
                                     label = DesktopStrings.get("settings_lan_password", lang),
                                     modifier = Modifier.weight(0.62f)
@@ -671,6 +703,12 @@ fun SettingsScreen(state: DesktopAppState) {
                         ) {
                             Button(
                                 onClick = {
+                                    val ports = listOf(mixedPortInput, clashPortInput, lanPortInput)
+                                        .take(if (state.lanSharingEnabled && !fixedServer) 3 else 2).map { it.toIntOrNull() }
+                                    if (ports.any { it == null || it !in 1024..65535 } || ports.distinct().size != ports.size) {
+                                        statusBanner = DesktopStrings.get("ports_invalid", lang)
+                                        return@Button
+                                    }
                                     state.remoteDnsUrl = dnsInput.trim().ifBlank { "https://1.1.1.1/dns-query" }
                                     state.tunMtu = (mtuInput.toIntOrNull() ?: 1400).coerceIn(1280, 9000)
                                     state.mixedInboundPort = (mixedPortInput.toIntOrNull() ?: 2080).coerceIn(1024, 65535)
@@ -801,16 +839,17 @@ fun SettingsScreen(state: DesktopAppState) {
                             value = backupPassword,
                             onValueChange = { backupPassword = it },
                             label = DesktopStrings.get("backup_password", lang),
-                            visualTransformation = PasswordVisualTransformation(),
+                            sensitiveFieldLanguage = lang,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
+                                enabled = backupPassword.isNotBlank(),
                                 onClick = {
                                     val chooser = JFileChooser().apply {
                                         dialogTitle = DesktopStrings.get("backup_export", lang)
-                                        selectedFile = File("nebula-2.0.0.nebulabackup")
+                                        selectedFile = File("nebula-2.0.3.nebulabackup")
                                     }
                                     if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
                                         state.exportBackup(chooser.selectedFile, backupPassword) { ok, msg ->
@@ -857,14 +896,14 @@ fun SettingsScreen(state: DesktopAppState) {
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = "Nebula VPN Desktop v2.0.0",
+                            text = "Nebula VPN Desktop v2.0.3",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Core: SagerNet sing-box v1.14.4 • Encryption: Windows DPAPI + AES-256-GCM",
+                            text = "sing-box  •  Windows DPAPI  •  AES-256-GCM",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -898,6 +937,7 @@ fun SettingsScreen(state: DesktopAppState) {
     if (showThemeGallery) {
         ThemeGalleryDialog(
             currentPresetId = state.currentThemePreset.id,
+            language = lang,
             onDismiss = { showThemeGallery = false },
             onApplyTheme = { pack ->
                 state.applyThemePack(pack)

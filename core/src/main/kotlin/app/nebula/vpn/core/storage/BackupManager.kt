@@ -21,7 +21,8 @@ data class NebulaBackupPayload(
     val timestamp: Long = System.currentTimeMillis(),
     val profiles: List<ProxyProfile> = emptyList(),
     val rules: List<RoutingRule> = emptyList(),
-    val settings: DesktopSettings? = null
+    val settings: DesktopSettings? = null,
+    val subscriptions: List<DesktopSubscription> = emptyList()
 )
 
 @Serializable
@@ -121,7 +122,7 @@ object BackupManager {
         val stamp = System.currentTimeMillis()
         val destDir = File(backupsDir, "backup_$stamp").apply { mkdirs() }
 
-        listOf("profiles.json", "rules.json", "settings.json").forEach { name ->
+        listOf("profiles.json", "rules.json", "settings.json", "subscriptions.json").forEach { name ->
             val src = File(baseDir, name)
             if (src.exists()) {
                 src.copyTo(File(destDir, name), overwrite = true)

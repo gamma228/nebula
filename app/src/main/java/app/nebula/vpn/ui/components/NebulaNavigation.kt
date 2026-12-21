@@ -42,6 +42,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nebula.vpn.core.model.NavigationStyle
+import app.nebula.vpn.ui.phone.PhoneTab
+import app.nebula.vpn.ui.phone.PhoneTabs
+import app.nebula.vpn.ui.theme.LocalReduceMotion
 import app.nebula.vpn.ui.theme.LocalThemeConfig
 import app.nebula.vpn.ui.theme.NebulaIconRole
 import app.nebula.vpn.ui.theme.NebulaTheme
@@ -205,57 +208,15 @@ fun NebulaBottomNav(
             }
         }
     } else {
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            color = colors.surface.copy(alpha = 0.96f),
-            border = BorderStroke(0.5.dp, colors.borderSubtle)
-        ) {
-            NavigationBar(
-                containerColor = Color.Transparent,
-                tonalElevation = 0.dp,
-                windowInsets = WindowInsets.navigationBars
-            ) {
-                destinations.forEach { dest ->
-                    val isSelected = dest.id == selectedId
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = {
-                            if (!isSelected && hapticsEnabled) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            onSelect(dest.id)
-                        },
-                        alwaysShowLabel = effectiveShowLabels,
-                        icon = {
-                            Icon(
-                                imageVector = if (isSelected) dest.selectedIcon else dest.icon,
-                                contentDescription = dest.label,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        },
-                        label = if (effectiveShowLabels) {
-                            {
-                                Text(
-                                    text = dest.label,
-                                    style = typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else null,
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.onPrimaryContainer,
-                            selectedTextColor = colors.primary,
-                            indicatorColor = resolvedIndicatorColor,
-                            unselectedIconColor = colors.textMuted,
-                            unselectedTextColor = colors.textMuted
-                        )
-                    )
-                }
+        Surface(modifier = modifier.fillMaxWidth(), color = colors.surface) {
+            PhoneTabs(
+                tabs = destinations.map { PhoneTab(it.id, it.label, it.icon, it.selectedIcon) },
+                current = selectedId, labels = effectiveShowLabels,
+                indicator = indicatorStyle.uppercase(), quiet = LocalReduceMotion.current || NebulaTheme.motion.isOff,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+            ) { id ->
+                if (id != selectedId && hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onSelect(id)
             }
         }
     }

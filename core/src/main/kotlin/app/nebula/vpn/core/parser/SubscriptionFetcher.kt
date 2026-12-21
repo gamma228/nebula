@@ -4,22 +4,14 @@ import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.Result
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import java.util.zip.GZIPInputStream
 
 object SubscriptionFetcher {
 
     const val DEFAULT_USER_AGENT = "v2rayN/6.23 sing-box/1.14.4 ClashMeta/1.18.0"
-    private const val CONNECT_TIMEOUT_MS = 15000
-    private const val READ_TIMEOUT_MS = 20000
-    private const val MAX_REDIRECTS = 10
-
     data class SubscriptionFetchResult(
         val profiles: List<ProxyProfile>,
         val title: String,
@@ -47,83 +39,11 @@ object SubscriptionFetcher {
         extraHeaders: Map<String, String>? = null
     ): Result<SubscriptionFetchResult> = withContext(Dispatchers.IO) {
         try {
-            var currentUrl = urlStr.trim()
-            if (!currentUrl.startsWith("http://", ignoreCase = true) && !currentUrl.startsWith("https://", ignoreCase = true)) {
-                currentUrl = "https://$currentUrl"
-            }
-
-            var redirects = 0
-            var connection: HttpURLConnection? = null
-            var responseCode: Int
-            val userAgent = customUserAgent?.ifBlank { null } ?: DEFAULT_USER_AGENT
-            val initialUrl = HttpFetchGuard.validateInitialUrl(currentUrl)
-            val initialHost = initialUrl.host
-
-            while (redirects < MAX_REDIRECTS) {
-                val targetUrl = if (redirects == 0) initialUrl else HttpFetchGuard.validateRedirectUrl(initialHost, currentUrl)
-
-                val conn = targetUrl.openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = CONNECT_TIMEOUT_MS
-                conn.readTimeout = READ_TIMEOUT_MS
-                conn.setRequestProperty("User-Agent", userAgent)
-                conn.setRequestProperty("Accept", "*/*")
-                conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
-                extraHeaders?.forEach { (k, v) ->
-                    conn.setRequestProperty(k, v)
-                }
-                conn.connect()
-
-                responseCode = conn.responseCode
-                if (responseCode in 300..399) {
-                    val location = conn.getHeaderField("Location")
-                    conn.disconnect()
-                    if (location.isNullOrBlank()) {
-                        return@withContext Result.Error(Exception("HTTP redirect $responseCode with empty Location header"))
-                    }
-                    currentUrl = if (location.startsWith("http://", ignoreCase = true) || location.startsWith("https://", ignoreCase = true)) {
-                        location
-                    } else {
-                        targetUrl.toURI().resolve(location).toString()
-                    }
-                    redirects++
-                } else if (responseCode in 200..299) {
-                    connection = conn
-                    break
-                } else {
-                    val msg = conn.responseMessage ?: "HTTP $responseCode"
-                    conn.disconnect()
-                    return@withContext Result.Error(SubscriptionException.HttpError(responseCode, msg))
-                }
-            }
-
-            if (connection == null) {
-                return@withContext Result.Error(Exception("Too many HTTP redirects (exceeded $MAX_REDIRECTS)"))
-            }
-
-            val headers = mutableMapOf<String, String>()
-            for (i in 0 until connection.headerFields.size) {
-                val key = connection.getHeaderFieldKey(i)
-                val value = connection.getHeaderField(i)
-                if (key != null && value != null) {
-                    headers[key.lowercase()] = value
-                }
-            }
-
-            val contentEncoding = headers["content-encoding"]?.lowercase() ?: ""
-            val rawInputStream: InputStream = connection.inputStream
-            val stream: InputStream = if (contentEncoding.contains("gzip")) {
-                GZIPInputStream(rawInputStream)
-            } else {
-                rawInputStream
-            }
-
-            val body = try {
-                HttpFetchGuard.readBoundedUtf8(stream)
-            } finally {
-                connection.disconnect()
-            }
-
+            val response = SubscriptionTransport.get(
+                urlStr, customUserAgent?.ifBlank { null } ?: DEFAULT_USER_AGENT, extraHeaders.orEmpty()
+            )
+            val headers = response.headers
+            val body = response.body
             if (body.isBlank()) {
                 return@withContext Result.Error(Exception("Subscription returned empty body"))
             }
@@ -261,6 +181,9 @@ object SubscriptionFetcher {
                     }
                 }
                 is Result.Error -> {
+                    if (res.exception is SecurityException || res.exception is IllegalArgumentException) {
+                        return@withContext res
+                    }
                     lastError = res.exception
                 }
             }
@@ -286,8 +209,8 @@ object SubscriptionFetcher {
 
     private fun extractHostAsTitle(urlStr: String): String {
         return try {
-            val uri = URI(urlStr)
-            val host = uri.host ?: urlStr
+            val uri = URI(if ("://" in urlStr) urlStr else "https://$urlStr")
+            val host = uri.host ?: "Subscription"
             host.removePrefix("www.")
         } catch (e: Exception) {
             "Subscription"

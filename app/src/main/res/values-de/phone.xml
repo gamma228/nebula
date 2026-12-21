@@ -1,0 +1,22 @@
+<resources>
+    <string name="phone_traffic">Datenverkehr</string>
+    <string name="phone_down">Download</string>
+    <string name="phone_up">Upload</string>
+    <string name="phone_ms">ms</string>
+    <string name="phone_add_server">Hinzufügen</string>
+    <string name="phone_no_matches">Keine Treffer</string>
+    <string name="phone_no_matches_hint">Suche ändern oder Filter zurücksetzen.</string>
+    <string name="phone_reset">Filter zurücksetzen</string>
+    <string name="phone_clear">Suche löschen</string>
+    <string name="phone_matches">%1$d von %2$d</string>
+    <string name="phone_fav_add">Als Favorit markieren</string>
+    <string name="phone_fav_remove">Aus Favoriten entfernen</string>
+    <string name="phone_server_options">Serveroptionen</string>
+    <string name="phone_sort_reset">Reihenfolge wiederherstellen</string>
+    <string name="phone_sort_ping">Nach Latenz sortieren</string>
+    <string name="phone_stop_ping">Messung stoppen</string>
+    <string name="phone_ping_all">Latenz messen</string>
+    <string name="phone_protocol">Protokoll</string>
+    <string name="phone_search">Name, Adresse oder Protokoll</string>
+    <string name="polaris_retrying">Erneuter Verbindungsaufbau</string>
+</resources>

@@ -525,9 +525,9 @@
     <string name="onboarding_perm_notif_grant">允许通知</string>
     <string name="onboarding_perm_notif_granted">通知已允许</string>
     <string name="home_hero_ready">准备连接</string>
-    <string name="home_hero_connecting">正在建立加密隧道</string>
-    <string name="home_hero_connected">%1$s · 隧道已加密</string>
-    <string name="home_hero_degraded">%1$s · 无流量（请检查诊断）</string>
+    <string name="home_hero_connecting">正在连接…</string>
+    <string name="home_hero_connected">%1$s · 已连接</string>
+    <string name="home_hero_degraded">%1$s · 请检查连接</string>
     <string name="home_hero_error">连接失败</string>
     <string name="home_error_check_doctor">打开诊断</string>
     <string name="home_error_retry">重试</string>
@@ -639,4 +639,17 @@
     <string name="settings_sub_auto_update_off">关闭</string>
     <string name="settings_sub_auto_update_hours">每 %1$d 小时</string>
     <string name="routing_geosite_presets">GeoSite 与 GeoIP 快捷规则</string>
+    <string name="app_filter_all">全部</string>
+    <string name="app_filter_selected">已选 (%1$d)</string>
+    <string name="app_filter_unselected">未选</string>
+    <string name="app_invert_selection">反选</string>
+    <string name="app_export_list">复制列表</string>
+    <string name="app_export_copied">已复制 %1$d 个应用包名</string>
+    <string name="app_import_hint">粘贴包名或通配符（如 ru.yandex.*、v2rayNG / Hiddify / FlClash / JSON 列表）</string>
+    <string name="app_import_mode_add">追加</string>
+    <string name="app_import_mode_replace">替换</string>
+    <string name="app_import_detected">已识别条目：%1$d</string>
+    <string name="app_import_result_toast">已导入 %1$d 个包名（当前共选中 %2$d 个）</string>
+    <string name="app_import_result_switched_toast">已导入 %1$d 个包名 · 已切换至应用绕过模式</string>
+    <string name="app_import_empty_toast">未识别到有效的应用包名</string>
 </resources>

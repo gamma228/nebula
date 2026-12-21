@@ -18,7 +18,7 @@ enum class PowerProfile(
         coreLogLevel = "warn",
         tunStack = "gvisor",
         endpointIndependentNat = true,
-        description = "Smooth 1s live speed while screen is on; completely freezes updates when screen is off to conserve 100% battery."
+        description = "Samples every second while visible. Pauses speed updates when the screen is off."
     ),
     BATTERY_SAVER(
         id = "BATTERY_SAVER",
@@ -38,7 +38,7 @@ enum class PowerProfile(
         coreLogLevel = "info",
         tunStack = "gvisor",
         endpointIndependentNat = true,
-        description = "Continuous 1s telemetry and diagnostics. Higher CPU usage."
+        description = "Samples every second while visible and every five seconds for active background transfers."
     );
 
     companion object {

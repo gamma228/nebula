@@ -9,27 +9,29 @@ class LocalizationCompletenessTest {
 
     @Test
     fun testAllLanguagesHaveIdenticalKeys() {
-        val field = DesktopStrings::class.java.getDeclaredField("translations")
-        field.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val translations = field.get(DesktopStrings) as Map<AppLanguage, Map<String, String>>
+        listOf("translations", "extraTranslations").forEach { fieldName ->
+            val field = DesktopStrings::class.java.getDeclaredField(fieldName)
+            field.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            val map = field.get(DesktopStrings) as Map<AppLanguage, Map<String, String>>
 
-        val enKeys = translations[AppLanguage.EN]?.keys ?: emptySet()
-        assertTrue("English keys should not be empty", enKeys.isNotEmpty())
+            val enKeys = map[AppLanguage.EN]?.keys ?: emptySet()
+            assertTrue("English keys in $fieldName should not be empty", enKeys.isNotEmpty())
 
-        AppLanguage.entries.forEach { lang ->
-            val langKeys = translations[lang]?.keys ?: emptySet()
-            val missingInLang = enKeys - langKeys
-            val extraInLang = langKeys - enKeys
+            AppLanguage.entries.forEach { lang ->
+                val langKeys = map[lang]?.keys ?: emptySet()
+                val missingInLang = enKeys - langKeys
+                val extraInLang = langKeys - enKeys
 
-            assertTrue(
-                "Language ${lang.code} is missing keys: $missingInLang",
-                missingInLang.isEmpty()
-            )
-            assertTrue(
-                "Language ${lang.code} has unexpected extra keys: $extraInLang",
-                extraInLang.isEmpty()
-            )
+                assertTrue(
+                    "[$fieldName] Language ${lang.code} is missing keys: $missingInLang",
+                    missingInLang.isEmpty()
+                )
+                assertTrue(
+                    "[$fieldName] Language ${lang.code} has unexpected extra keys: $extraInLang",
+                    extraInLang.isEmpty()
+                )
+            }
         }
     }
 }

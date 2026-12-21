@@ -274,8 +274,8 @@ class DefaultLatencyProbe @Inject constructor(
 
     private fun probeThroughLocalProxy(proxyPort: Int, timeoutMs: Int): Long {
         val urls = listOf(
-            "http://cp.cloudflare.com/generate_204",
-            "http://connectivitycheck.gstatic.com/generate_204"
+            "https://cp.cloudflare.com/generate_204",
+            "https://connectivitycheck.gstatic.com/generate_204"
         )
         var lastError: Throwable? = null
         val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort))
@@ -289,7 +289,7 @@ class DefaultLatencyProbe @Inject constructor(
                 conn.requestMethod = "GET"
                 conn.connect()
                 val code = conn.responseCode
-                if (code in 200..399) {
+                if (code == 204) {
                     return elapsedMs(startNs)
                 }
                 lastError = LatencyProbeException(LatencyFailureReason.PROXY_ERROR, "Through-proxy HTTP $code")

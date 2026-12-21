@@ -18,8 +18,8 @@ android {
         applicationId = "app.nebula.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.0.0"
+        versionCode = 8
+        versionName = "2.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -74,8 +74,6 @@ android {
             val releaseSigning = signingConfigs.getByName("release")
             if (releaseSigning.storeFile != null) {
                 signingConfig = releaseSigning
-            } else {
-                signingConfig = signingConfigs.getByName("debug")
             }
         }
         debug {
@@ -166,6 +164,7 @@ dependencies {
 
     // Coil Image Loading
     implementation(libs.coil.compose)
+    implementation("com.airbnb.android:lottie:6.6.7")
 
     // Kotlinx
     implementation(libs.kotlinx.coroutines.core)

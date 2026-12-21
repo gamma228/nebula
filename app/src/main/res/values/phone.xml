@@ -1,0 +1,22 @@
+<resources>
+    <string name="phone_traffic">Traffic</string>
+    <string name="phone_down">Download</string>
+    <string name="phone_up">Upload</string>
+    <string name="phone_ms">ms</string>
+    <string name="phone_add_server">Add server</string>
+    <string name="phone_no_matches">No matches</string>
+    <string name="phone_no_matches_hint">Try another name or clear the filters.</string>
+    <string name="phone_reset">Clear filters</string>
+    <string name="phone_clear">Clear search</string>
+    <string name="phone_matches">%1$d of %2$d</string>
+    <string name="phone_fav_add">Add to favorites</string>
+    <string name="phone_fav_remove">Remove from favorites</string>
+    <string name="phone_server_options">Server options</string>
+    <string name="phone_sort_reset">Restore server order</string>
+    <string name="phone_sort_ping">Sort by latency</string>
+    <string name="phone_stop_ping">Stop latency test</string>
+    <string name="phone_ping_all">Test server latency</string>
+    <string name="phone_protocol">Protocol</string>
+    <string name="phone_search">Name, address or protocol</string>
+    <string name="polaris_retrying">Reconnecting</string>
+</resources>

@@ -41,7 +41,7 @@ class DesktopAppTest {
         val lightScheme = buildColorScheme(ThemeMode.LIGHT, DesktopThemePreset.EMERALD_CYBER, "#00D084")
 
         // Dark theme background
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF0F172A), darkScheme.background)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF080F19), darkScheme.background)
         // OLED theme background should be pitch black
         assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), oledScheme.background)
         // Light theme background

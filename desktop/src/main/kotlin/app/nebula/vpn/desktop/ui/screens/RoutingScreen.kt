@@ -39,7 +39,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -67,12 +71,15 @@ fun RoutingScreen(state: DesktopAppState) {
     val rules by state.rules.collectAsState()
     val lang = state.currentLanguage
     val tokens = LocalDesktopSurfaceTokens.current
+    val scope = rememberCoroutineScope()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showSimulator by remember { mutableStateOf(false) }
     var showAppPicker by remember { mutableStateOf(false) }
     var runningProcesses by remember { mutableStateOf<List<WindowsProcessInfo>>(emptyList()) }
     var processFilter by remember { mutableStateOf("") }
+    var ruleSearch by remember { mutableStateOf("") }
+    var actionFilter by remember { mutableStateOf<RuleAction?>(null) }
 
     var selectedRuleType by remember { mutableStateOf(RuleType.DOMAIN_SUFFIX) }
     var selectedAction by remember { mutableStateOf(RuleAction.PROXY) }
@@ -174,8 +181,51 @@ fun RoutingScreen(state: DesktopAppState) {
             }
         }
 
+        // Rules Search + Action Filter Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NebulaTextField(
+                value = ruleSearch,
+                onValueChange = { ruleSearch = it },
+                placeholder = DesktopStrings.get("rules_search", lang),
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.weight(1f)
+            )
+            NebulaChoiceChip(
+                label = DesktopStrings.get("filter_all", lang),
+                isSelected = actionFilter == null,
+                onClick = { actionFilter = null }
+            )
+            NebulaChoiceChip(
+                label = DesktopStrings.get("action_proxy", lang),
+                isSelected = actionFilter == RuleAction.PROXY,
+                onClick = { actionFilter = RuleAction.PROXY }
+            )
+            NebulaChoiceChip(
+                label = DesktopStrings.get("action_direct", lang),
+                isSelected = actionFilter == RuleAction.DIRECT,
+                onClick = { actionFilter = RuleAction.DIRECT }
+            )
+            NebulaChoiceChip(
+                label = DesktopStrings.get("action_block", lang),
+                isSelected = actionFilter == RuleAction.BLOCK,
+                onClick = { actionFilter = RuleAction.BLOCK }
+            )
+        }
+
+        val filteredRules = rules.filter { r ->
+            val matchesAction = actionFilter == null || r.action == actionFilter
+            val matchesSearch = ruleSearch.isBlank() ||
+                r.value.contains(ruleSearch, ignoreCase = true) ||
+                r.type.name.contains(ruleSearch, ignoreCase = true)
+            matchesAction && matchesSearch
+        }
+
         // Rules List
-        if (rules.isEmpty()) {
+        if (filteredRules.isEmpty()) {
             NebulaCard(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
@@ -190,7 +240,7 @@ fun RoutingScreen(state: DesktopAppState) {
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(rules, key = { it.id }) { rule ->
+                items(filteredRules, key = { it.id }) { rule ->
                     RuleListItem(
                         rule = rule,
                         onToggle = { state.toggleRuleEnabled(rule.id) },
@@ -259,8 +309,12 @@ fun RoutingScreen(state: DesktopAppState) {
                     if (selectedRuleType == RuleType.PROCESS_NAME || selectedRuleType == RuleType.PROCESS_PATH) {
                         OutlinedButton(
                             onClick = {
-                                runningProcesses = ProcessHelper.getRunningProcesses()
                                 showAppPicker = true
+                                scope.launch {
+                                    runningProcesses = withContext(Dispatchers.IO) {
+                                        ProcessHelper.getRunningProcesses()
+                                    }
+                                }
                             },
                             shape = RoundedCornerShape(9.dp)
                         ) {

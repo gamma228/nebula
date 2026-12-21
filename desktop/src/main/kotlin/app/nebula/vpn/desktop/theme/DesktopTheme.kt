@@ -105,8 +105,9 @@ fun buildColorScheme(
             val bg = Color(0xFFF8FAFC)
             val surface = Color(0xFFFFFFFF)
             val surfaceVariant = Color(0xFFEEF2F6)
-            val primary = PaletteGenerator.ensureContrast(rawPrimary, surface, 3.2f)
+            val primary = PaletteGenerator.ensureContrast(rawPrimary, surface, 4.5f)
             val onPrimary = bestOnColor(primary)
+            val readableSecondary = PaletteGenerator.ensureContrast(secondary, surface, 4.5f)
             val onBg = Color(0xFF0F172A)
             val onSurface = Color(0xFF0F172A)
             val onSurfaceVariant = Color(0xFF475569)
@@ -115,8 +116,8 @@ fun buildColorScheme(
                 onPrimary = onPrimary,
                 primaryContainer = primary.copy(alpha = 0.14f),
                 onPrimaryContainer = PaletteGenerator.ensureContrast(primary, bg, 4.5f),
-                secondary = PaletteGenerator.ensureContrast(secondary, surface, 3.0f),
-                onSecondary = bestOnColor(secondary),
+                secondary = readableSecondary,
+                onSecondary = bestOnColor(readableSecondary),
                 background = bg,
                 onBackground = onBg,
                 surface = surface,
@@ -136,15 +137,16 @@ fun buildColorScheme(
             val bg = Color(0xFF000000)
             val surface = Color(0xFF0E1015)
             val surfaceVariant = Color(0xFF1A1E27)
-            val primary = PaletteGenerator.ensureContrast(rawPrimary, surface, 3.2f)
+            val primary = PaletteGenerator.ensureContrast(rawPrimary, surface, 4.5f)
             val onPrimary = bestOnColor(primary)
+            val readableSecondary = PaletteGenerator.ensureContrast(secondary, surface, 4.5f)
             darkColorScheme(
                 primary = primary,
                 onPrimary = onPrimary,
                 primaryContainer = primary.copy(alpha = 0.18f),
                 onPrimaryContainer = PaletteGenerator.ensureContrast(primary, surface, 4.5f),
-                secondary = PaletteGenerator.ensureContrast(secondary, surface, 3.0f),
-                onSecondary = bestOnColor(secondary),
+                secondary = readableSecondary,
+                onSecondary = bestOnColor(readableSecondary),
                 background = bg,
                 onBackground = Color(0xFFF8FAFC),
                 surface = surface,
@@ -193,21 +195,22 @@ fun buildColorScheme(
                     Color(0xFFA5B0C2)
                 )
                 else -> QuadColor(
-                    Color(0xFF0F172A),
-                    Color(0xFF151F33),
-                    Color(0xFF222F49),
-                    Color(0xFFA6B4CA)
+                    Color(0xFF080F19),
+                    Color(0xFF111C2B),
+                    Color(0xFF1B2A3D),
+                    Color(0xFFACBBD0)
                 )
             }
-            val primary = PaletteGenerator.ensureContrast(rawPrimary, surface, 3.2f)
+            val primary = PaletteGenerator.ensureContrast(rawPrimary, surface, 4.5f)
             val onPrimary = bestOnColor(primary)
+            val readableSecondary = PaletteGenerator.ensureContrast(secondary, surface, 4.5f)
             darkColorScheme(
                 primary = primary,
                 onPrimary = onPrimary,
                 primaryContainer = primary.copy(alpha = 0.18f),
                 onPrimaryContainer = PaletteGenerator.ensureContrast(primary, surface, 4.5f),
-                secondary = PaletteGenerator.ensureContrast(secondary, surface, 3.0f),
-                onSecondary = bestOnColor(secondary),
+                secondary = readableSecondary,
+                onSecondary = bestOnColor(readableSecondary),
                 background = bg,
                 onBackground = Color(0xFFF8FAFC),
                 surface = surface,
@@ -261,7 +264,7 @@ fun DesktopTheme(
         elevatedCardBackground = colors.surfaceVariant.copy(alpha = if (hasWallpaper) 0.86f else 0.95f),
         cardBorder = when (surfaceStyle) {
             SurfaceStyle.OUTLINED -> colors.primary.copy(alpha = if (isDark) 0.42f else 0.32f)
-            SurfaceStyle.GLASS -> if (isDark) Color(0x1FFFFFFF) else Color(0x240F172A)
+            SurfaceStyle.GLASS -> if (isDark) Color(0x19FFFFFF) else Color(0x240F172A)
             else -> if (isDark) Color(0x14FFFFFF) else Color(0x1A0F172A)
         },
         sidebarBackground = if (hasWallpaper) {
@@ -269,8 +272,8 @@ fun DesktopTheme(
         } else {
             colors.surface
         },
-        success = if (isDark) Color(0xFF10B981) else Color(0xFF059669),
-        warning = if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706),
+        success = if (isDark) Color(0xFF10B981) else Color(0xFF04724E),
+        warning = if (isDark) Color(0xFFF59E0B) else Color(0xFF935600),
         isDark = isDark,
         surfaceStyle = surfaceStyle
     )

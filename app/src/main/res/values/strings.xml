@@ -524,11 +524,11 @@
     <string name="onboarding_perm_notif_desc">Shows live status and provides a 1-tap Disconnect control.</string>
     <string name="onboarding_perm_notif_grant">Allow Notifications</string>
     <string name="onboarding_perm_notif_granted">Notifications Allowed</string>
-    <string name="home_hero_ready">READY TO CONNECT</string>
-    <string name="home_hero_connecting">ESTABLISHING TUNNEL</string>
-    <string name="home_hero_connected">%1$s · TUNNEL ENCRYPTED</string>
-    <string name="home_hero_degraded">%1$s · NO TRAFFIC (DOCTOR)</string>
-    <string name="home_hero_error">CONNECTION FAILED</string>
+    <string name="home_hero_ready">Ready to connect</string>
+    <string name="home_hero_connecting">Connecting…</string>
+    <string name="home_hero_connected">%1$s · Connected</string>
+    <string name="home_hero_degraded">%1$s · Check connectivity</string>
+    <string name="home_hero_error">Connection failed</string>
     <string name="home_error_check_doctor">Open Doctor</string>
     <string name="home_error_retry">Retry</string>
     <string name="home_total_traffic">Total</string>
@@ -639,4 +639,17 @@
     <string name="settings_sub_auto_update_off">Disabled</string>
     <string name="settings_sub_auto_update_hours">Every %1$dh</string>
     <string name="routing_geosite_presets">GeoSite &amp; GeoIP Quick Rules</string>
+    <string name="app_filter_all">All</string>
+    <string name="app_filter_selected">Selected (%1$d)</string>
+    <string name="app_filter_unselected">Unselected</string>
+    <string name="app_invert_selection">Invert</string>
+    <string name="app_export_list">Copy list</string>
+    <string name="app_export_copied">Copied %1$d packages to clipboard</string>
+    <string name="app_import_hint">Paste package names or patterns (e.g. ru.yandex.*, ru.sberbankmobile, v2rayNG / Hiddify / FlClash / JSON lists)</string>
+    <string name="app_import_mode_add">Add</string>
+    <string name="app_import_mode_replace">Replace</string>
+    <string name="app_import_detected">Detected: %1$d entries</string>
+    <string name="app_import_result_toast">Imported %1$d packages (%2$d total selected)</string>
+    <string name="app_import_result_switched_toast">Imported %1$d packages · switched to App Bypass mode</string>
+    <string name="app_import_empty_toast">No valid package names found</string>
 </resources>

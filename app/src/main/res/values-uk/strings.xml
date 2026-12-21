@@ -524,11 +524,11 @@
     <string name="onboarding_perm_notif_desc">Забезпечує стабільну роботу у фоні та швидке відключення.</string>
     <string name="onboarding_perm_notif_grant">Дозволити сповіщення</string>
     <string name="onboarding_perm_notif_granted">Сповіщення дозволено</string>
-    <string name="home_hero_ready">ГОТОВО ДО ПІДКЛЮЧЕННЯ</string>
-    <string name="home_hero_connecting">ВСТАНОВЛЕННЯ ТУНЕЛЮ</string>
-    <string name="home_hero_connected">%1$s · ТУНЕЛЬ ЗАШИФРОВАНО</string>
-    <string name="home_hero_degraded">%1$s · НЕМАЄ ТРАФІКУ (ЛІКАР)</string>
-    <string name="home_hero_error">ПОМИЛКА ПІДКЛЮЧЕННЯ</string>
+    <string name="home_hero_ready">Готово до підключення</string>
+    <string name="home_hero_connecting">Підключення…</string>
+    <string name="home_hero_connected">%1$s · Підключено</string>
+    <string name="home_hero_degraded">%1$s · Перевірте з’єднання</string>
+    <string name="home_hero_error">Помилка підключення</string>
     <string name="home_error_check_doctor">Відкрити Лікаря</string>
     <string name="home_error_retry">Повторити</string>
     <string name="home_total_traffic">Всього</string>
@@ -639,4 +639,17 @@
     <string name="settings_sub_auto_update_off">Вимкнено</string>
     <string name="settings_sub_auto_update_hours">Кожні %1$d год</string>
     <string name="routing_geosite_presets">Швидкі правила GeoSite та GeoIP</string>
+    <string name="app_filter_all">Усі</string>
+    <string name="app_filter_selected">Обрані (%1$d)</string>
+    <string name="app_filter_unselected">Не обрані</string>
+    <string name="app_invert_selection">Інвертувати</string>
+    <string name="app_export_list">Копіювати</string>
+    <string name="app_export_copied">Скопійовано пакетів: %1$d</string>
+    <string name="app_import_hint">Вставте імена пакетів або маски (наприклад: ru.yandex.*, списки з v2rayNG / Hiddify / FlClash / JSON)</string>
+    <string name="app_import_mode_add">Додати</string>
+    <string name="app_import_mode_replace">Замінити</string>
+    <string name="app_import_detected">Розпізнано записів: %1$d</string>
+    <string name="app_import_result_toast">Імпортовано: %1$d (усього обрано: %2$d)</string>
+    <string name="app_import_result_switched_toast">Імпортовано: %1$d · увімкнено режим обходу застосунків</string>
+    <string name="app_import_empty_toast">Не знайдено коректних імен пакетів</string>
 </resources>

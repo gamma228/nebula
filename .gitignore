@@ -24,6 +24,8 @@ tools/local/
 *.exe
 *.msi
 *.zip
+!docs/button-packs/Pulsar.zip
+!docs/button-packs/Halo.zip
 classes.jar
 onionmasq-*.aar
 onionmasq-sources.jar
@@ -42,3 +44,4 @@ dumped_live_config.json
 docs/evidence/
 
 
+.agents/

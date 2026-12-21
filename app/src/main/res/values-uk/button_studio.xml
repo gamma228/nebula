@@ -1,0 +1,19 @@
+<resources>
+    <string name="button_title">Кнопки та стікери</string>
+    <string name="button_new">Нова кнопка</string>
+    <string name="button_error">Не вдалося завантажити кнопку. Перевірте формат і розмір.</string>
+    <string name="button_telegram">У Telegram поділіться файлом стікера з Nebula або збережіть його та відкрийте тут. Оберіть слот для перегляду. Посилання на набори та відеостікери не підтримуються.</string>
+    <string name="button_pack">Завантажити ZIP-пак</string>
+    <string name="button_import">Імпорт стікера</string>
+    <string name="button_unknown">Розмір недоступний</string>
+    <string name="button_load">Завантажити</string>
+    <string name="button_format">ZIP із файлами off, connecting та on. До 6 МіБ кожен. PNG, WEBP, GIF, векторний Lottie або TGS.</string>
+    <string name="button_size">Розмір кнопки</string>
+    <string name="button_apply">Застосувати</string>
+    <string name="button_priority">Активна кнопка зі студії. Оберіть «Тема» у студії, щоб використовувати цей стиль.</string>
+    <string-array name="button_faces"><item>Тема</item><item>Класика</item><item>Скло</item><item>Мінімалізм</item><item>Аура</item><item>Моноліт</item><item>Тумблер</item><item>Важіль</item><item>Кристал</item><item>Кіт</item><item>Робот</item><item>Своя</item></string-array>
+    <string-array name="button_phases"><item>Вимк</item><item>Підкл.</item><item>Увімк</item></string-array>
+    <string-array name="button_filters"><item>Усі</item><item>Базові</item><item>Механіка</item><item>Стікери</item><item>Мої</item></string-array>
+    <string-array name="button_sizes"><item>Мала</item><item>Звичайна</item><item>Велика</item></string-array>
+    <string name="button_name">Назва кнопки</string>
+</resources>

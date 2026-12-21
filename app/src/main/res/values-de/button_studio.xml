@@ -1,0 +1,19 @@
+<resources>
+    <string name="button_title">Tasten &amp; Sticker</string>
+    <string name="button_new">Neue Taste</string>
+    <string name="button_error">Taste konnte nicht geladen werden. Prüfe Format und Größe.</string>
+    <string name="button_telegram">Teile in Telegram eine Sticker-Datei mit Nebula oder speichere sie und öffne sie hier. Wähle einen Slot zur Vorschau. Sticker-Links und Video-Sticker werden nicht unterstützt.</string>
+    <string name="button_pack">ZIP-Paket laden</string>
+    <string name="button_import">Sticker importieren</string>
+    <string name="button_unknown">Größe unbekannt</string>
+    <string name="button_load">Laden</string>
+    <string name="button_format">ZIP mit off-, connecting- und on-Dateien. Bis zu 6 MiB je Datei. PNG, WEBP, GIF, Vektor-Lottie oder TGS.</string>
+    <string name="button_size">Tastengröße</string>
+    <string name="button_apply">Anwenden</string>
+    <string name="button_priority">Die Studio-Taste ist aktiv. Wähle im Studio „Design“, um diesen Stil zu nutzen.</string>
+    <string-array name="button_faces"><item>Design</item><item>Klassik</item><item>Glas</item><item>Minimal</item><item>Aura</item><item>Monolith</item><item>Schalter</item><item>Hebel</item><item>Kristall</item><item>Katze</item><item>Roboter</item><item>Eigene</item></string-array>
+    <string-array name="button_phases"><item>Aus</item><item>Verbinden</item><item>Ein</item></string-array>
+    <string-array name="button_filters"><item>Alle</item><item>Basis</item><item>Mechanik</item><item>Sticker</item><item>Eigene</item></string-array>
+    <string-array name="button_sizes"><item>Klein</item><item>Normal</item><item>Groß</item></string-array>
+    <string name="button_name">Tastenname</string>
+</resources>

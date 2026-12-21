@@ -524,11 +524,11 @@
     <string name="onboarding_perm_notif_desc">Hält den Hintergrunddienst stabil und bietet Ein-Tipp-Trennen.</string>
     <string name="onboarding_perm_notif_grant">Mitteilungen erlauben</string>
     <string name="onboarding_perm_notif_granted">Mitteilungen erlaubt</string>
-    <string name="home_hero_ready">BEREIT ZUR VERBINDUNG</string>
-    <string name="home_hero_connecting">TUNNEL WIRD AUFGEBAUT</string>
-    <string name="home_hero_connected">%1$s · TUNNEL VERSCHLÜSSELT</string>
-    <string name="home_hero_degraded">%1$s · KEIN VERKEHR (DOKTOR)</string>
-    <string name="home_hero_error">VERBINDUNG FEHLGESCHLAGEN</string>
+    <string name="home_hero_ready">Bereit zum Verbinden</string>
+    <string name="home_hero_connecting">Verbindung wird aufgebaut…</string>
+    <string name="home_hero_connected">%1$s · Verbunden</string>
+    <string name="home_hero_degraded">%1$s · Verbindung prüfen</string>
+    <string name="home_hero_error">Verbindung fehlgeschlagen</string>
     <string name="home_error_check_doctor">Doktor öffnen</string>
     <string name="home_error_retry">Erneut versuchen</string>
     <string name="home_total_traffic">Gesamt</string>
@@ -639,4 +639,17 @@
     <string name="settings_sub_auto_update_off">Aus</string>
     <string name="settings_sub_auto_update_hours">Alle %1$d Std.</string>
     <string name="routing_geosite_presets">GeoSite &amp; GeoIP Schnellregeln</string>
+    <string name="app_filter_all">Alle</string>
+    <string name="app_filter_selected">Ausgewählt (%1$d)</string>
+    <string name="app_filter_unselected">Nicht gewählt</string>
+    <string name="app_invert_selection">Umkehren</string>
+    <string name="app_export_list">Kopieren</string>
+    <string name="app_export_copied">%1$d Pakete in die Zwischenablage kopiert</string>
+    <string name="app_import_hint">Paketnamen oder Muster einfügen (z. B. ru.yandex.*, v2rayNG / Hiddify / FlClash / JSON-Listen)</string>
+    <string name="app_import_mode_add">Hinzufügen</string>
+    <string name="app_import_mode_replace">Ersetzen</string>
+    <string name="app_import_detected">Erkannt: %1$d Einträge</string>
+    <string name="app_import_result_toast">%1$d Pakete importiert (%2$d insgesamt gewählt)</string>
+    <string name="app_import_result_switched_toast">%1$d Pakete importiert · App-Umgehung aktiviert</string>
+    <string name="app_import_empty_toast">Keine gültigen Paketnamen gefunden</string>
 </resources>

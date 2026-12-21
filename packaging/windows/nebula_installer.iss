@@ -1,8 +1,8 @@
 ; Inno Setup 6 Script for Nebula VPN Windows Desktop Client
 #define MyAppName "Nebula VPN"
-#define MyAppVersion "2.0.0"
+#define MyAppVersion "2.0.3"
 #define MyAppPublisher "Nebula"
-#define MyAppURL "https://github.com/org-eu-nebula/nebula"
+#define MyAppURL "https://github.com/gamma228/nebula"
 #define MyAppExeName "Nebula.exe"
 #define SourceAppDir "..\..\desktop\build\compose\binaries\main\app\Nebula"
 
@@ -56,11 +56,14 @@ Type: files; Name: "{app}\app\desktop-*.jar"
 Type: files; Name: "{app}\app\core-*.jar"
 
 [Files]
+Source: "app.ico"; DestDir: "{app}"; DestName: "Nebula.ico"; Flags: ignoreversion
 Source: "{#SourceAppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "Repair-Internet.bat"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Nebula.ico"; Tasks: desktopicon
 Name: "{autoprograms}\{#MyAppName}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Nebula.ico"; Tasks: startmenuicon
+Name: "{autoprograms}\{#MyAppName}\Repair Internet (Восстановить интернет)"; Filename: "{app}\Repair-Internet.bat"; Tasks: startmenuicon
 Name: "{autoprograms}\{#MyAppName}\Uninstall Nebula"; Filename: "{uninstallexe}"; Tasks: startmenuicon
 
 [Registry]
@@ -83,5 +86,5 @@ Root: HKA; Subkey: "Software\Classes\vmess\shell\open\command"; ValueType: strin
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; Gracefully restore system proxy to disabled upon uninstall
-Filename: "cmd.exe"; Parameters: "/c reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"" /v ProxyEnable /t REG_DWORD /d 0 /f"; Flags: runhidden; RunOnceId: "DisableSystemProxyOnUninstall"
+; Restore only an outstanding Nebula proxy session while its journal is available.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--repair-network"; Flags: runhidden waituntilterminated; RunOnceId: "RestoreNebulaProxy"

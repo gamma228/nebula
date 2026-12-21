@@ -122,7 +122,8 @@ fun NebulaConnectControl(
     state: ConnectionState,
     onClick: () -> Unit,
     themeConfig: ThemeConfig = LocalThemeConfig.current,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null
 ) {
     val isConnected = state is ConnectionState.Connected
     val isConnecting = state is ConnectionState.Connecting || state is ConnectionState.Reconnecting
@@ -135,7 +136,9 @@ fun NebulaConnectControl(
         onClick = onClick,
         themeConfig = themeConfig,
         modifier = modifier,
-        isDegraded = isDegraded
+        isDegraded = isDegraded,
+        actionLabel = if (state is ConnectionState.Disconnecting) stringResource(R.string.state_disconnecting) else actionLabel,
+        enabled = state !is ConnectionState.Disconnecting
     )
 }
 
@@ -147,7 +150,9 @@ fun NebulaConnectControl(
     onClick: () -> Unit,
     themeConfig: ThemeConfig = LocalThemeConfig.current,
     modifier: Modifier = Modifier,
-    isDegraded: Boolean = false
+    isDegraded: Boolean = false,
+    actionLabel: String? = null,
+    enabled: Boolean = true
 ) {
     val colors = LocalNebulaColors.current
     val motion = NebulaTheme.motion
@@ -225,11 +230,11 @@ fun NebulaConnectControl(
 
     val pulseScale: Float
     val rotationAngle: Float
-    if (ambientActive && !reduceMotion && motion.durationAmbientPulse > 0 && (isConnected || isConnecting)) {
+    if (ambientActive && !reduceMotion && motion.durationAmbientPulse > 0 && isConnecting) {
         val infiniteTransition = rememberInfiniteTransition(label = "HeroPulse")
         val p by infiniteTransition.animateFloat(
             initialValue = 1.0f,
-            targetValue = if (isConnecting) 1.12f else 1.07f,
+            targetValue = 1.08f,
             animationSpec = infiniteRepeatable(
                 animation = tween(pulseDuration, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse
@@ -246,18 +251,17 @@ fun NebulaConnectControl(
             label = "SpinAngle"
         )
         pulseScale = p
-        rotationAngle = if (isConnecting) r else r * 0.25f
+        rotationAngle = r
     } else {
         pulseScale = 1.0f
         rotationAngle = 0f
     }
 
-    val accessibilityDesc = when {
-        isError -> stringResource(R.string.state_error, "Connection error")
-        isConnected && isDegraded -> "Connected limited traffic. Tap to inspect or disconnect."
-        isConnected -> stringResource(R.string.state_connected) + ". Tap to disconnect."
-        isConnecting -> stringResource(R.string.state_connecting)
-        else -> stringResource(R.string.state_disconnected) + ". Tap to connect."
+    val accessibilityDesc = actionLabel ?: when {
+        isError -> stringResource(R.string.home_error_retry)
+        isConnected -> stringResource(R.string.action_disconnect)
+        isConnecting -> stringResource(R.string.common_cancel)
+        else -> stringResource(R.string.action_connect)
     }
 
     val performClickWithHaptic = {
@@ -284,6 +288,7 @@ fun NebulaConnectControl(
         .focusable(interactionSource = interactionSource)
         .then(if (isFocused) Modifier.border(2.dp, colors.accent, CircleShape) else Modifier)
         .clickable(
+            enabled = enabled,
             interactionSource = interactionSource,
             indication = ripple(bounded = false, color = statusColor),
             onClick = performClickWithHaptic
@@ -292,6 +297,7 @@ fun NebulaConnectControl(
     when (themeConfig.connectControlStyle) {
         ConnectControlStyle.CLASSIC_ORB -> {
             DirectionHeroOrb(
+                actionLabel = accessibilityDesc,
                 modifier = modifier
                     .size(baseControlSize)
                     .scale(pressScale)
@@ -330,6 +336,7 @@ fun NebulaConnectControl(
         }
         ConnectControlStyle.SQUIRCLE -> {
             SquircleReactorControl(
+                actionLabel = accessibilityDesc,
                 modifier = modifier
                     .size(baseControlSize)
                     .scale(pressScale)
@@ -348,6 +355,7 @@ fun NebulaConnectControl(
         }
         ConnectControlStyle.PILL_TOGGLE -> {
             PillToggleControl(
+                actionLabel = accessibilityDesc,
                 modifier = modifier
                     .fillMaxWidth()
                     .scale(pressScale)
@@ -361,11 +369,12 @@ fun NebulaConnectControl(
         }
         ConnectControlStyle.MINIMAL_SWITCH -> {
             MinimalSwitchControl(
+                actionLabel = accessibilityDesc,
                 modifier = modifier.fillMaxWidth(),
                 isConnected = isConnected,
                 isConnecting = isConnecting,
                 isError = isError,
-                onCheckedChange = { performClickWithHaptic() }
+                onCheckedChange = { if (enabled) performClickWithHaptic() }
             )
         }
     }
@@ -373,6 +382,7 @@ fun NebulaConnectControl(
 
 @Composable
 private fun DirectionHeroOrb(
+    actionLabel: String,
     modifier: Modifier,
     size: Dp,
     direction: DesignDirection,
@@ -390,6 +400,11 @@ private fun DirectionHeroOrb(
 ) {
     val colors = LocalNebulaColors.current
     val typography = NebulaTheme.typography
+    val settle = animateFloatAsState(
+        targetValue = if (isConnected) 174f else 105f,
+        animationSpec = tween(if (LocalReduceMotion.current || NebulaTheme.motion.isOff) 0 else 480),
+        label = "TunnelRing"
+    )
 
     Box(
         modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
@@ -450,37 +465,38 @@ private fun DirectionHeroOrb(
                     )
                 }
 
-                val outerTrackRadius = radius * 0.88f
-                rotate(rotationAngle, pivot = center) {
-                    drawCircle(
-                        color = statusColor.copy(alpha = if (isConnected || isConnecting || isError) 0.52f else 0.18f),
-                        radius = outerTrackRadius,
-                        center = center,
-                        style = Stroke(
-                            width = 2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(22f, 14f), 0f),
-                            cap = StrokeCap.Round
+                val outerTrackRadius = radius * 0.90f
+                val ringColor = if (isConnected || isConnecting || isError) statusColor else colors.primary
+                repeat(48) { index ->
+                    rotate(index * 7.5f, pivot = center) {
+                        val major = index % 4 == 0
+                        drawLine(
+                            colors.textSecondary.copy(alpha = if (major) 0.52f else 0.22f),
+                            Offset(center.x, center.y - radius),
+                            Offset(center.x, center.y - radius * if (major) 0.93f else 0.965f),
+                            if (major) 1.4.dp.toPx() else 1.dp.toPx(), StrokeCap.Round
                         )
-                    )
+                    }
                 }
-
-                val innerTrackRadius = radius * 0.75f
-                rotate(-rotationAngle * 1.4f, pivot = center) {
-                    drawCircle(
-                        color = colors.orbRingSecondary.copy(alpha = if (isConnecting) 0.65f else if (isConnected) 0.30f else 0.12f),
-                        radius = innerTrackRadius,
-                        center = center,
-                        style = Stroke(
-                            width = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 20f), 0f),
-                            cap = StrokeCap.Round
+                rotate(rotationAngle, pivot = center) {
+                    val r = outerTrackRadius * 0.9f
+                    drawCircle(ringColor.copy(alpha = 0.2f), r, center, style = Stroke(1.5.dp.toPx()))
+                    repeat(2) { arc ->
+                        drawArc(
+                            if (arc == 0 || isError) ringColor else colors.orbRingSecondary,
+                            startAngle = 205f + arc * 180f,
+                            sweepAngle = settle.value,
+                            useCenter = false,
+                            topLeft = center - Offset(r, r),
+                            size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                            style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
                         )
-                    )
+                    }
                 }
             }
         }
 
-        val coreSize = size * 0.58f
+        val coreSize = size * 0.66f
         val coreModifier = when (direction) {
             DesignDirection.CLEAN_MONO -> Modifier
                 .size(coreSize)
@@ -514,7 +530,8 @@ private fun DirectionHeroOrb(
             direction == DesignDirection.CLEAN_MONO && isConnected -> colors.onPrimary
             direction == DesignDirection.SOFT_MATERIAL && isConnected -> colors.onPrimary
             isConnected -> statusColor
-            else -> statusColor
+            isError || isConnecting -> statusColor
+            else -> colors.primary
         }
 
         Box(modifier = coreModifier, contentAlignment = Alignment.Center) {
@@ -528,12 +545,10 @@ private fun DirectionHeroOrb(
                 if (showLabel) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = when {
-                            isConnected -> "ON"
-                            isConnecting -> "..."
-                            isError -> "ERR"
-                            else -> "START"
-                        },
+                        text = actionLabel,
+                        maxLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = coreTint
                     )
@@ -595,6 +610,7 @@ private fun RoundButtonControl(
 
 @Composable
 private fun SquircleReactorControl(
+    actionLabel: String,
     modifier: Modifier,
     size: Dp,
     statusColor: Color,
@@ -646,13 +662,10 @@ private fun SquircleReactorControl(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = when {
-                        isConnected && isDegraded -> "LIMITED"
-                        isConnected -> "PROTECTED"
-                        isConnecting -> "CONNECTING"
-                        isError -> "RETRY"
-                        else -> "CONNECT"
-                    },
+                    text = actionLabel,
+                        maxLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
                     color = if (isConnected) colors.onPrimaryContainer else colors.textSecondary
                 )
@@ -663,6 +676,7 @@ private fun SquircleReactorControl(
 
 @Composable
 private fun PillToggleControl(
+    actionLabel: String,
     modifier: Modifier,
     statusColor: Color,
     isConnected: Boolean,
@@ -696,12 +710,10 @@ private fun PillToggleControl(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = when {
-                        isError -> "CONNECTION ERROR · RETRY"
-                        isConnected -> "TUNNEL CONNECTED"
-                        isConnecting -> "CONNECTING…"
-                        else -> "TAP TO CONNECT"
-                    },
+                    text = actionLabel,
+                        maxLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = if (isConnected) colors.onPrimaryContainer else colors.textPrimary
                 )
@@ -719,6 +731,7 @@ private fun PillToggleControl(
 
 @Composable
 private fun MinimalSwitchControl(
+    actionLabel: String,
     modifier: Modifier,
     isConnected: Boolean,
     isConnecting: Boolean,
@@ -736,16 +749,16 @@ private fun MinimalSwitchControl(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "VPN Tunnel",
+                    text = actionLabel,
                     style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary
                 )
                 Text(
                     text = when {
-                        isError -> "Connection failed"
-                        isConnected -> "Encrypted tunnel active"
-                        isConnecting -> "Handshake in progress"
-                        else -> "Disconnected"
+                        isError -> stringResource(R.string.home_hero_error)
+                        isConnected -> stringResource(R.string.state_connected)
+                        isConnecting -> stringResource(R.string.state_connecting)
+                        else -> stringResource(R.string.state_disconnected)
                     },
                     style = typography.bodySmall,
                     color = when {

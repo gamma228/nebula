@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.nebula.vpn.core.model.SurfaceStyle
 import app.nebula.vpn.core.model.ThemeMode
+import app.nebula.vpn.desktop.i18n.AppLanguage
+import app.nebula.vpn.desktop.i18n.DesktopStrings
 import app.nebula.vpn.desktop.theme.DesktopThemePreset
 import app.nebula.vpn.desktop.theme.NebulaThemePack
 import app.nebula.vpn.desktop.theme.ThemePackManager
@@ -36,6 +38,7 @@ import javax.swing.filechooser.FileNameExtensionFilter
 @Composable
 fun ThemeGalleryDialog(
     currentPresetId: String,
+    language: AppLanguage = AppLanguage.RU,
     onDismiss: () -> Unit,
     onApplyTheme: (NebulaThemePack) -> Unit
 ) {
@@ -59,12 +62,12 @@ fun ThemeGalleryDialog(
                 ) {
                     Column {
                         Text(
-                            text = "Галерея тем Nebula",
+                            text = DesktopStrings.get("gallery_title", language),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Выберите готовый стиль оформления или настройте свой",
+                            text = DesktopStrings.get("gallery_sub", language),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -74,37 +77,37 @@ fun ThemeGalleryDialog(
                         OutlinedButton(
                             onClick = {
                                 val chooser = JFileChooser()
-                                chooser.dialogTitle = "Импорт .nebulatheme"
+                                chooser.dialogTitle = DesktopStrings.get("gallery_import", language)
                                 chooser.fileFilter = FileNameExtensionFilter("Nebula Theme Files (*.nebulatheme)", "nebulatheme", "json")
                                 if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                                     val pack = ThemePackManager.importFromFile(chooser.selectedFile)
                                     onApplyTheme(pack)
-                                    statusMessage = "Тема '${pack.name}' успешно импортирована!"
+                                    statusMessage = "${pack.name} ✓"
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Импорт", fontSize = 12.sp)
+                            Text(DesktopStrings.get("gallery_import", language), fontSize = 12.sp)
                         }
 
                         OutlinedButton(
                             onClick = {
                                 val chooser = JFileChooser()
-                                chooser.dialogTitle = "Экспорт текущей темы"
+                                chooser.dialogTitle = DesktopStrings.get("gallery_export", language)
                                 chooser.selectedFile = File("custom.nebulatheme")
                                 if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
                                     val currentPack = ThemePackManager.findById(currentPresetId)
                                     ThemePackManager.exportToFile(currentPack, chooser.selectedFile)
-                                    statusMessage = "Файл сохранен: ${chooser.selectedFile.name}"
+                                    statusMessage = "${chooser.selectedFile.name} ✓"
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Экспорт", fontSize = 12.sp)
+                            Text(DesktopStrings.get("gallery_export", language), fontSize = 12.sp)
                         }
                     }
                 }
@@ -247,7 +250,7 @@ fun ThemeGalleryDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     Button(onClick = onDismiss) {
-                        Text("Закрыть")
+                        Text(DesktopStrings.get("btn_close", language))
                     }
                 }
             }

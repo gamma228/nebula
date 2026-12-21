@@ -8,6 +8,11 @@ import app.nebula.vpn.core.model.RuleType
 import app.nebula.vpn.core.model.TlsConfig
 import app.nebula.vpn.core.storage.DesktopStorageRepository
 import app.nebula.vpn.core.storage.WindowsDpapiCipher
+import app.nebula.vpn.core.storage.DesktopSubscription
+import app.nebula.vpn.core.storage.SecretCipher
+import app.nebula.vpn.core.storage.VersionedSubscriptionsFile
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -26,10 +31,32 @@ class DesktopStorageRepositoryTest {
         val originalSecret = "c0242d1b-db7a-4dcf-95ff-e10a3ef1c1a3"
         val cipherText = WindowsDpapiCipher.encrypt(originalSecret)
         assertTrue(cipherText.isNotEmpty())
-        assertTrue("Must have encryption prefix", cipherText.startsWith("DPAPI:") || cipherText.startsWith("PLAIN:"))
+        assertTrue("Must have encryption prefix", cipherText.startsWith("DPAPI:"))
 
         val decrypted = WindowsDpapiCipher.decrypt(cipherText)
         assertEquals("Decrypted secret must match original", originalSecret, decrypted)
+    }
+
+    @Test
+    fun legacySubscriptionsAreMigratedAndFailurePreservesLastGoodFile() = runBlocking {
+        val sub = DesktopSubscription("id", "Test", "https://example.org/private-token")
+        val file = tempFolder.newFile("subscriptions.json")
+        file.writeText(Json.encodeToString(VersionedSubscriptionsFile(subscriptions = listOf(sub))))
+        val repo = DesktopStorageRepository(tempFolder.root)
+        assertEquals(listOf(sub), repo.getAllSubscriptions())
+        val saved = file.readText()
+        assertTrue("Token should be protected", "private-token" !in saved && "DPAPI:" in saved)
+        assertEquals(sub, repo.getAllSubscriptions().single())
+        val unavailable = object : SecretCipher {
+            override fun encrypt(plainText: String): String = error("Storage unavailable")
+            override fun decrypt(cipherText: String) = WindowsDpapiCipher.decrypt(cipherText)
+        }
+        val failing = DesktopStorageRepository(tempFolder.root, unavailable)
+        assertTrue(runCatching { failing.saveSubscription(sub.copy(name = "Changed")) }.isFailure)
+        assertEquals(saved, file.readText())
+        file.writeText("{")
+        assertTrue(runCatching { repo.saveSubscription(sub) }.isFailure)
+        assertEquals("{", file.readText())
     }
 
     @Test

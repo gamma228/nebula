@@ -1,6 +1,35 @@
 package app.nebula.vpn.desktop.ui.screens
 
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.hoverable
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Path
+import app.nebula.vpn.core.windows.ProtectionState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -29,15 +58,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,10 +82,8 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,21 +94,26 @@ import app.nebula.vpn.desktop.i18n.DesktopStrings
 import app.nebula.vpn.desktop.state.DesktopAppState
 import app.nebula.vpn.desktop.state.NavScreen
 import app.nebula.vpn.desktop.theme.LocalDesktopSurfaceTokens
-import app.nebula.vpn.desktop.ui.components.NebulaBadge
 import app.nebula.vpn.desktop.ui.components.NebulaCard
-import app.nebula.vpn.desktop.ui.components.NebulaChoiceChip
 import app.nebula.vpn.desktop.ui.components.TrafficChart
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HomeScreen(state: DesktopAppState) {
-    val connState by state.connectionState.collectAsState()
+fun HomeScreen(
+    state: DesktopAppState,
+    connState: ConnectionState = state.connectionState.collectAsState().value,
+    protection: ProtectionState = state.controller.protectionState.collectAsState().value
+) {
     val stats by state.trafficStats.collectAsState()
+    val speedHistory by state.speedHistoryFlow.collectAsState()
     val selectedProfile by state.selectedProfile.collectAsState()
+    val subscriptions by state.subscriptions.collectAsState()
     val lang = state.currentLanguage
     val tokens = LocalDesktopSurfaceTokens.current
     val scrollState = rememberScrollState()
 
+    val blocked = protection != ProtectionState.OFF && connState is ConnectionState.Failed
+    val fixedServer = state.connectionMode == "TUN" && state.killSwitchEnabled
     val isConnected = connState.isConnected
     val isConnecting = connState is ConnectionState.Connecting
 
@@ -99,565 +130,400 @@ fun HomeScreen(state: DesktopAppState) {
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition()
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = if (isConnected || isConnecting) 1.08f else 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500),
-            repeatMode = RepeatMode.Reverse
-        )
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        // Top Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    val isStopping = connState is ConnectionState.Disconnecting
+    val hasServer = selectedProfile != null
+    val status = if (protection == ProtectionState.ERROR) "status_failed" else when (connState) {
+        is ConnectionState.Connected -> "status_connected"
+        is ConnectionState.Connecting, is ConnectionState.Reconnecting -> "status_connecting"
+        is ConnectionState.Disconnecting -> "status_disconnecting"
+        is ConnectionState.Error, is ConnectionState.Failed -> if (blocked) "guard_interrupted" else "status_failed"
+        else -> "status_disconnected"
+    }
+    val statusTint = when (connState) {
+        is ConnectionState.Connected -> tokens.success
+        is ConnectionState.Connecting, is ConnectionState.Disconnecting -> tokens.warning
+        is ConnectionState.Failed, is ConnectionState.Error -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val action = when {
+        isConnected -> "btn_disconnect"
+        isConnecting -> "btn_cancel"
+        isStopping -> "status_disconnecting"
+        !hasServer -> "select_node"
+        else -> "btn_connect"
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 630.dp
+        val large = maxHeight >= 700.dp && maxWidth >= 740.dp
+        val gap = if (large) 18.dp else 14.dp
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(scrollState)
+                .padding(if (large) 26.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(gap)
         ) {
-            Column {
-                Text(
-                    text = DesktopStrings.get("nav_home", lang),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NebulaBadge(
-                        text = if (state.connectionMode == "TUN") {
-                            DesktopStrings.get("mode_tun_short", lang)
-                        } else {
-                            DesktopStrings.get("mode_proxy_short", lang)
-                        },
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    NebulaBadge(
-                        text = when (state.autoSelectMode) {
-                            AutoSelectMode.SINGLE -> DesktopStrings.get("strategy_single", lang)
-                            AutoSelectMode.URL_TEST -> DesktopStrings.get("strategy_auto", lang)
-                            AutoSelectMode.FALLBACK -> DesktopStrings.get("strategy_failover", lang)
-                        },
-                        tint = MaterialTheme.colorScheme.secondary
-                    )
-                    if (state.blockQuic) {
-                        NebulaBadge(text = "No-QUIC", tint = tokens.warning)
-                    }
-                    if (state.fragmentEnabled) {
-                        NebulaBadge(text = "TLS Frag", tint = tokens.success)
-                    }
-                }
-            }
-
-            // Quick Mode Selector
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.cardBackground)
-                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                ModePill(
-                    title = DesktopStrings.get("mode_proxy_short", lang),
-                    isSelected = state.connectionMode == "SYSTEM_PROXY",
-                    onClick = {
-                        state.connectionMode = "SYSTEM_PROXY"
-                        state.persistSettings(reloadTunnel = true)
-                    }
-                )
-                ModePill(
-                    title = DesktopStrings.get("mode_tun_short", lang),
-                    isSelected = state.connectionMode == "TUN",
-                    onClick = {
-                        state.connectionMode = "TUN"
-                        state.persistSettings(reloadTunnel = true)
-                    }
-                )
-            }
-        }
-
-        // Dismissible Error Banner
-        if (!state.lastError.isNullOrBlank()) {
-            NebulaCard(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 12.dp,
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.5f),
-                contentPadding = 12.dp
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column {
+                    Text(DesktopStrings.get("connection_title", lang), fontSize = 25.sp,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                     Text(
-                        text = state.lastError!!,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.weight(1f)
+                        DesktopStrings.get(if (state.connectionMode == "TUN") "tun_scope" else "proxy_scope", lang),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    IconButton(onClick = { state.lastError = null }, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
-            }
-        }
-
-        // Main 2-Column Desktop Dashboard
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            // Left Hero Column: Connect Reactor + Node Strategy
-            NebulaCard(
-                modifier = Modifier.weight(0.42f),
-                cornerRadius = 20.dp,
-                contentPadding = 22.dp
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    modifier = Modifier.clip(RoundedCornerShape(13.dp)).background(tokens.cardBackground)
+                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(13.dp)).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    val statusLabel = when (connState) {
-                        is ConnectionState.Connected -> DesktopStrings.get("status_connected", lang)
-                        is ConnectionState.Connecting -> DesktopStrings.get("status_connecting", lang)
-                        is ConnectionState.Disconnecting -> DesktopStrings.get("status_disconnecting", lang)
-                        is ConnectionState.Failed -> DesktopStrings.get("status_failed", lang)
-                        else -> DesktopStrings.get("status_disconnected", lang)
+                    ModePill(DesktopStrings.get("mode_proxy_short", lang), state.connectionMode == "SYSTEM_PROXY") {
+                        state.selectConnectionMode("SYSTEM_PROXY")
                     }
-                    val statusTint = when (connState) {
-                        is ConnectionState.Connected -> tokens.success
-                        is ConnectionState.Connecting, is ConnectionState.Disconnecting -> tokens.warning
-                        is ConnectionState.Failed -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = statusTint,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = statusLabel,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = statusTint
-                        )
-                        if (isConnected) {
-                            NebulaBadge(text = formatUptime(uptimeSec), tint = tokens.success)
-                        }
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    // Reactor Connect Button
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(196.dp)) {
-                        if (isConnected || isConnecting) {
-                            Box(
-                                modifier = Modifier
-                                    .size(192.dp)
-                                    .scale(pulseScale)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.radialGradient(
-                                            colors = listOf(
-                                                (if (isConnected) MaterialTheme.colorScheme.primary else tokens.warning).copy(alpha = 0.34f),
-                                                Color.Transparent
-                                            )
-                                        )
-                                    )
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(154.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = 2.dp,
-                                    color = if (isConnected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                    else tokens.cardBorder,
-                                    shape = CircleShape
-                                )
-                                .padding(7.dp)
-                        ) {
-                            val buttonBrush = when {
-                                isConnected -> Brush.linearGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary,
-                                        MaterialTheme.colorScheme.secondary
-                                    )
-                                )
-                                isConnecting -> Brush.linearGradient(
-                                    listOf(tokens.warning, tokens.warning.copy(alpha = 0.8f))
-                                )
-                                else -> Brush.linearGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.surfaceVariant,
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                                    )
-                                )
-                            }
-                            val fgColor = if (isConnected) MaterialTheme.colorScheme.onPrimary
-                            else if (isConnecting) Color(0xFF1A1200)
-                            else MaterialTheme.colorScheme.onSurface
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(buttonBrush)
-                                    .clickable { state.toggleConnect() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        Icons.Default.PowerSettingsNew,
-                                        contentDescription = null,
-                                        tint = fgColor,
-                                        modifier = Modifier.size(44.dp)
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = when {
-                                            isConnected -> DesktopStrings.get("btn_disconnect", lang)
-                                            isConnecting -> "..."
-                                            else -> DesktopStrings.get("btn_connect", lang)
-                                        },
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = fgColor,
-                                        letterSpacing = 0.6.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    // Auto-Select Strategy Picker
-                    Text(
-                        text = DesktopStrings.get("strategy_title", lang),
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        NebulaChoiceChip(
-                            label = DesktopStrings.get("strategy_single", lang),
-                            isSelected = state.autoSelectMode == AutoSelectMode.SINGLE,
-                            onClick = {
-                                state.autoSelectMode = AutoSelectMode.SINGLE
-                                state.persistSettings(reloadTunnel = true)
-                            }
-                        )
-                        NebulaChoiceChip(
-                            label = DesktopStrings.get("strategy_auto", lang),
-                            isSelected = state.autoSelectMode == AutoSelectMode.URL_TEST,
-                            onClick = {
-                                state.autoSelectMode = AutoSelectMode.URL_TEST
-                                state.persistSettings(reloadTunnel = true)
-                            }
-                        )
-                        NebulaChoiceChip(
-                            label = DesktopStrings.get("strategy_failover", lang),
-                            isSelected = state.autoSelectMode == AutoSelectMode.FALLBACK,
-                            onClick = {
-                                state.autoSelectMode = AutoSelectMode.FALLBACK
-                                state.persistSettings(reloadTunnel = true)
-                            }
-                        )
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    OutlinedButton(
-                        onClick = { state.selectFastestProfile() },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(DesktopStrings.get("fastest_node", lang), fontSize = 12.5.sp)
+                    ModePill(DesktopStrings.get("mode_tun_short", lang), state.connectionMode == "TUN") {
+                        state.selectConnectionMode("TUN")
                     }
                 }
             }
 
-            // Right Column: Active Server + Traffic Chart + 2x2 Telemetry Grid
-            Column(
-                modifier = Modifier.weight(0.58f),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Active Server Card
-                NebulaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 16.dp,
-                    contentPadding = 16.dp
+            if (blocked) {
+                val tint = MaterialTheme.colorScheme.error
+                FlowRow(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+                        .background(tint.copy(alpha = 0.1f)).padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f).padding(end = 10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Dns,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-
-                            Spacer(Modifier.width(12.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = selectedProfile?.name ?: DesktopStrings.get("no_server_selected", lang),
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                ) {
-                                    selectedProfile?.let { prof ->
-                                        NebulaBadge(text = prof.protocol.name, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                    Text(
-                                        text = if (selectedProfile != null) {
-                                            val p = selectedProfile!!.lastPingMs
-                                            val pingSuffix = if (p != null && p > 0L) " • ${p} ms" else ""
-                                            "${selectedProfile!!.server}:${selectedProfile!!.port}$pingSuffix"
-                                        } else {
-                                            DesktopStrings.get("select_server", lang)
-                                        },
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (selectedProfile != null) {
-                                OutlinedButton(
-                                    onClick = { state.testSinglePing(selectedProfile!!) },
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.NetworkCheck,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(DesktopStrings.get("ping", lang), fontSize = 12.sp)
-                                }
-                            }
-                            Button(
-                                onClick = { state.currentScreen = NavScreen.SERVERS },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
-                            ) {
-                                Text(
-                                    text = DesktopStrings.get("change_server", lang),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
+                    Row(Modifier.weight(1f).align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Lock, null, tint = tint, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(DesktopStrings.get(if (protection == ProtectionState.ERROR) "guard_error" else "guard_locked", lang),
+                            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                    OutlinedButton(onClick = state::disconnect) {
+                        Text(DesktopStrings.get("guard_restore", lang))
                     }
                 }
+            }
 
-                // Real-Time Speed Chart
-                TrafficChart(
-                    samples = state.speedHistory,
-                    currentDownBps = stats.downloadSpeedBps,
-                    currentUpBps = stats.uploadSpeedBps,
-                    title = DesktopStrings.get("live_speed_graph", lang),
-                    peakLabel = DesktopStrings.get("peak_speed", lang)
-                )
-
-                // 2x2 Traffic Metrics Grid
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TrafficCard(
-                        modifier = Modifier.weight(1f),
-                        title = DesktopStrings.get("speed_down", lang),
-                        value = formatSpeed(stats.downloadSpeedBps),
-                        icon = Icons.Default.ArrowDownward,
-                        iconTint = MaterialTheme.colorScheme.primary
-                    )
-                    TrafficCard(
-                        modifier = Modifier.weight(1f),
-                        title = DesktopStrings.get("speed_up", lang),
-                        value = formatSpeed(stats.uploadSpeedBps),
-                        icon = Icons.Default.ArrowUpward,
-                        iconTint = MaterialTheme.colorScheme.secondary
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TrafficCard(
-                        modifier = Modifier.weight(1f),
-                        title = DesktopStrings.get("total_down", lang),
-                        value = formatBytes(stats.totalDownloadBytes),
-                        icon = Icons.Default.ArrowDownward,
-                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TrafficCard(
-                        modifier = Modifier.weight(1f),
-                        title = DesktopStrings.get("total_up", lang),
-                        value = formatBytes(stats.totalUploadBytes),
-                        icon = Icons.Default.ArrowUpward,
-                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                // Live Exit IP & Tunnel Check Card
+            // Automatic Startup Network Recovery Notice
+            if (state.startupRepairNotice != null) {
                 NebulaCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 14.dp,
-                    contentPadding = 14.dp
+                    cornerRadius = 12.dp,
+                    containerColor = tokens.success.copy(alpha = 0.14f),
+                    borderColor = tokens.success.copy(alpha = 0.45f),
+                    contentPadding = 12.dp
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f).padding(end = 10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Public,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                val info = state.exitIpInfo
-                                if (info == null) {
-                                    Text(
-                                        text = DesktopStrings.get("exit_ip_title", lang),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = DesktopStrings.get("exit_ip_hint", lang),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                } else {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                    ) {
-                                        Text(
-                                            text = info.ip,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (info.countryCode.isNotBlank()) {
-                                            NebulaBadge(text = info.countryCode, tint = MaterialTheme.colorScheme.primary)
-                                        }
-                                        info.http204Ms?.let { ms ->
-                                            NebulaBadge(text = "204: ${ms}ms", tint = tokens.success)
-                                        }
-                                    }
-                                    val geoLine = listOf(info.country, info.city, info.isp)
-                                        .filter { it.isNotBlank() }
-                                        .joinToString(" • ")
-                                        .ifBlank { info.error ?: "" }
-                                    if (geoLine.isNotBlank()) {
-                                        Text(
-                                            text = geoLine,
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
+                        Text(
+                            text = DesktopStrings.get("startup_repair_banner", lang),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { state.startupRepairNotice = null }, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = DesktopStrings.get("close_notice", lang),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
+                    }
+                }
+            }
 
-                        OutlinedButton(
-                            onClick = { state.checkExitIpAndLeaks() },
-                            enabled = !state.isCheckingExitIp,
-                            shape = RoundedCornerShape(9.dp)
+            // Dismissible Error Banner with 1-Click Emergency Network Repair
+            val error = state.lastError
+            if (!error.isNullOrBlank() && !blocked) {
+                NebulaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 12.dp,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.5f),
+                    contentPadding = 12.dp
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.weight(1f).padding(end = 10.dp)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (state.isCheckingExitIp) {
-                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(6.dp))
-                                Text(DesktopStrings.get("exit_ip_checking", lang), fontSize = 12.sp)
-                            } else {
-                                Text(DesktopStrings.get("exit_ip_check", lang), fontSize = 12.sp)
+                            if (state.controller.systemProxy.hasPendingRestore() && !isConnected) OutlinedButton(
+                                onClick = { state.runEmergencyNetworkRepair() },
+                                enabled = !state.isRepairingNetwork,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(DesktopStrings.get("repair_network_btn", lang), fontSize = 11.5.sp)
+                            }
+                            IconButton(onClick = { state.lastError = null }, modifier = Modifier.size(28.dp)) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = DesktopStrings.get("close_notice", lang),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }
                 }
             }
+
+            val controls: @Composable (Modifier) -> Unit = { modifier ->
+                NebulaCard(modifier = modifier, contentPadding = if (large) 22.dp else 16.dp, cornerRadius = 22.dp) {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            DesktopStrings.get(status, lang),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = statusTint, fontWeight = FontWeight.SemiBold, fontSize = 19.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            if (isConnected || !blocked) formatUptime(uptimeSec) else "TUN", fontSize = 14.sp,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(if (large) 8.dp else 4.dp))
+                        Box(Modifier.fillMaxWidth().signalContours(MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.secondary), contentAlignment = Alignment.Center) {
+                            ConnectionDial(
+                                label = DesktopStrings.get(action, lang), connected = isConnected,
+                                busy = isConnecting || isStopping, addServer = !hasServer && !isConnected,
+                                enabled = !isStopping && !state.isRepairingNetwork,
+                                large = large, onClick = state::toggleConnect
+                            )
+                        }
+                        Spacer(Modifier.height(if (large) 14.dp else 8.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.cardBorder))
+                        Spacer(Modifier.height(12.dp))
+                        if (fixedServer) {
+                            val key = when (protection) {
+                                ProtectionState.OFF -> "guard_ready"
+                                ProtectionState.ACTIVE -> "guard_active"
+                                ProtectionState.LOCKED -> "guard_active"
+                                ProtectionState.ERROR -> "guard_error"
+                            }
+                            val tint = if (protection == ProtectionState.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Shield, null, tint = tint, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.width(7.dp))
+                                Text(DesktopStrings.get(key, lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = tint)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(DesktopStrings.get("guard_single", lang), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { state.settingsTabIndex = 1; state.currentScreen = NavScreen.SETTINGS }) {
+                                Text(DesktopStrings.get("settings_killswitch", lang), fontSize = 13.sp)
+                            }
+                        } else {
+                            Text(DesktopStrings.get("strategy_title", lang), fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.elevatedCardBackground).padding(4.dp)
+                            ) {
+                                AutoSelectMode.entries.forEach { strategy ->
+                                    val key = when (strategy) {
+                                        AutoSelectMode.SINGLE -> "strategy_single"
+                                        AutoSelectMode.URL_TEST -> "strategy_auto"
+                                        AutoSelectMode.FALLBACK -> "strategy_failover"
+                                    }
+                                    ModePill(DesktopStrings.get(key, lang), state.autoSelectMode == strategy, small = true) {
+                                        state.autoSelectMode = strategy
+                                        state.persistSettings(reloadTunnel = true)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(onClick = state::selectFastestProfile, enabled = hasServer && !state.isPingTestingAll) {
+                                Icon(Icons.Default.Bolt, null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(DesktopStrings.get(if (state.isPingTestingAll) "testing_ping" else "fastest_node", lang),
+                                    fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            val details: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+                    NebulaCard(
+                        modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp,
+                        onClick = { state.currentScreen = NavScreen.SERVERS }
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), Alignment.Center) {
+                                Icon(Icons.Default.Dns, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                val node = selectedProfile
+                                val group = subscriptions.firstOrNull { it.id == node?.subscriptionId }?.name
+                                Text(node?.name ?: DesktopStrings.get("no_server_selected", lang),
+                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                                Text(if (node == null) DesktopStrings.get("select_server", lang) else
+                                    listOfNotNull(node.protocol.name, node.lastPingMs?.takeIf { it > 0 }?.let { "$it ms" },
+                                        group?.takeIf { it.isNotBlank() } ?: node.server).joinToString("   ·   "),
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            selectedProfile?.let { node ->
+                                IconButton(onClick = { state.testSinglePing(node) }) {
+                                    Icon(Icons.Default.NetworkCheck, DesktopStrings.get("ping", lang),
+                                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Icon(Icons.Default.KeyboardArrowRight, DesktopStrings.get("change_server", lang),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    // Real-Time Speed Chart
+                    TrafficChart(
+                        samples = speedHistory,
+                        currentDownBps = stats.downloadSpeedBps,
+                        currentUpBps = stats.uploadSpeedBps,
+                        title = DesktopStrings.get("live_speed_graph", lang),
+                        peakLabel = DesktopStrings.get("peak_speed", lang),
+                        downLabel = DesktopStrings.get("speed_down", lang),
+                        upLabel = DesktopStrings.get("speed_up", lang),
+                        totalDown = DesktopStrings.get("total_down", lang) + "  " + formatBytes(stats.totalDownloadBytes),
+                        totalUp = DesktopStrings.get("total_up", lang) + "  " + formatBytes(stats.totalUploadBytes),
+                        idleText = DesktopStrings.get(if (isConnected) "traffic_wait" else "traffic_idle", lang),
+                        large = large
+                    )
+
+                    NebulaCard(Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Public, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(23.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                                val info = state.exitIpInfo?.takeIf { !blocked && it.viaTunnel == isConnected }
+                                Text(when {
+                                    info == null -> DesktopStrings.get("exit_ip_title", lang)
+                                    info.error != null -> DesktopStrings.get("ip_failed", lang)
+                                    else -> info.ip
+                                }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis)
+                                val route = DesktopStrings.get(if (protection == ProtectionState.ERROR) "status_failed" else if (blocked) "guard_ip_wait" else if (info?.viaTunnel ?: isConnected) "exit_ip_hint" else "ip_direct", lang)
+                                Text(listOfNotNull(route, info?.countryCode?.takeIf { it.isNotBlank() },
+                                    info?.city?.takeIf { it.isNotBlank() },
+                                    info?.http204Ms?.let { "$it ms" }).joinToString(" · "),
+                                    fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(
+                                onClick = state::checkExitIpAndLeaks,
+                                enabled = !blocked && !state.isCheckingExitIp && !isConnecting && !isStopping,
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(DesktopStrings.get(if (state.isCheckingExitIp) "exit_ip_checking" else "exit_ip_check", lang),
+                                    fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            if (compact) {
+                controls(Modifier.fillMaxWidth())
+                details(Modifier.fillMaxWidth())
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    controls(Modifier.weight(0.425f))
+                    details(Modifier.weight(0.575f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionDial(
+    label: String, connected: Boolean, busy: Boolean, addServer: Boolean, enabled: Boolean,
+    large: Boolean, onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val accent by animateColorAsState(if (connected) LocalDesktopSurfaceTokens.current.success else colors.primary, tween(280))
+    val sweep = animateFloatAsState(if (connected) 174f else 105f, tween(540))
+    val interactions = remember { MutableInteractionSource() }
+    val hover by interactions.collectIsHoveredAsState()
+    val pressed by interactions.collectIsPressedAsState()
+    val scale = animateFloatAsState(when { pressed -> 0.95f; hover && enabled -> 1.035f; else -> 1f }, tween(160))
+    val ring = colors.onSurfaceVariant
+    val rotation = if (busy) rememberInfiniteTransition().animateFloat(
+        0f, 360f, infiniteRepeatable(tween(1900, easing = LinearEasing))
+    ) else null
+    Box(Modifier.size(if (large) 252.dp else 218.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = if (connected) 0.36f else 0.20f),
+                Color.Transparent), radius = r))
+            repeat(72) { tick ->
+                rotate(tick * 5f) {
+                    val major = tick % 6 == 0
+                    drawLine(ring.copy(alpha = if (major) 0.55f else 0.22f),
+                        Offset(center.x, center.y - r * 0.95f),
+                        Offset(center.x, center.y - r * (if (major) 0.88f else 0.915f)),
+                        if (major) 1.6.dp.toPx() else 1.dp.toPx(), StrokeCap.Round)
+                }
+            }
+            val radius = r * 0.81f
+            if (hover || connected) {
+                drawCircle(accent.copy(alpha = 0.09f), radius, style = Stroke(12.dp.toPx()))
+            }
+            drawCircle(accent.copy(alpha = 0.19f), radius, style = Stroke(1.5.dp.toPx()))
+            rotate(rotation?.value ?: 0f) {
+                repeat(2) { arc ->
+                    val start = 205f + arc * 180f
+                    drawArc(if (arc == 0) accent else colors.secondary, start, sweep.value, false,
+                        topLeft = center - Offset(radius, radius), size = Size(radius * 2, radius * 2),
+                        style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxSize(0.72f).graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                }.clip(CircleShape)
+                .background(Brush.linearGradient(listOf(if (connected) colors.primary else colors.surfaceVariant,
+                    if (connected) colors.primary else colors.surface)))
+                .border(1.dp, accent.copy(alpha = 0.36f), CircleShape)
+                .pointerHoverIcon(PointerIcon.Hand).hoverable(interactions)
+                .clickable(interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+        ) {
+            Icon(if (addServer) Icons.Default.Add else Icons.Default.PowerSettingsNew, null,
+                tint = if (connected) colors.onPrimary else accent, modifier = Modifier.size(46.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center,
+                color = if (connected) colors.onPrimary else colors.onSurface,
+                modifier = Modifier.fillMaxWidth(0.83f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -666,77 +532,43 @@ fun HomeScreen(state: DesktopAppState) {
 private fun ModePill(
     title: String,
     isSelected: Boolean,
+    small: Boolean = false,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(9.dp))
-            .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 7.dp)
+            .background(animateColorAsState(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent, tween(200)).value)
+            .semantics { selected = isSelected }.pointerHoverIcon(PointerIcon.Hand)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = if (small) 9.dp else 16.dp, vertical = 8.dp)
     ) {
         Text(
             text = title,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
             color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
 
-@Composable
-private fun TrafficCard(
-    modifier: Modifier = Modifier,
-    title: String,
-    value: String,
-    icon: ImageVector,
-    iconTint: Color
-) {
-    NebulaCard(
-        modifier = modifier,
-        cornerRadius = 14.dp,
-        contentPadding = 14.dp
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(iconTint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = title,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = value,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+private fun Modifier.signalContours(primary: Color, secondary: Color) = drawWithCache {
+    val w = size.width
+    val h = size.height
+    val paths = List(25) { i ->
+        val t = i / 24f
+        Path().apply {
+            moveTo(0f, h * (0.32f + t * 0.30f))
+            cubicTo(w * 0.16f, h * (0.05f + t * 0.65f), w * 0.26f, h * (0.77f - t * 0.18f), w * 0.5f, h * 0.51f)
+            cubicTo(w * 0.76f, h * (0.21f + t * 0.24f), w * 0.78f, h * (0.86f - t * 0.57f), w, h * (0.68f - t * 0.24f))
         }
     }
-}
-
-private fun formatSpeed(bytesPerSec: Long): String {
-    return when {
-        bytesPerSec >= 1024 * 1024 -> String.format("%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
-        bytesPerSec >= 1024 -> String.format("%.1f KB/s", bytesPerSec / 1024.0)
-        else -> "$bytesPerSec B/s"
-    }
+    val brush = Brush.horizontalGradient(listOf(Color.Transparent, primary.copy(0.32f),
+        Color.Transparent, secondary.copy(0.38f), Color.Transparent))
+    val stroke = Stroke(0.85.dp.toPx())
+    onDrawBehind { paths.forEach { drawPath(it, brush, style = stroke) } }
 }
 
 private fun formatUptime(totalSec: Long): String {

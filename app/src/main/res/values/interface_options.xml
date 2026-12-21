@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="interface_daynight"><item>Day</item><item>Night</item></string-array>
+    <string name="interface_schedule">Schedule</string>
+    <string name="interface_same">Choose different times</string>
+    <string name="interface_home">Home screen</string>
+    <string name="interface_density">Server list density</string>
+    <string-array name="interface_density_modes"><item>Compact</item><item>Medium</item><item>Standard</item><item>Large</item></string-array>
+    <string name="interface_icons">App icon</string>
+    <string-array name="interface_icon_names"><item>Nebula</item><item>Crimson</item><item>Violet</item><item>Mono</item><item>Stealth</item><item>Notes</item></string-array>
+    <string name="interface_blur">Simplified blur</string>
+    <string name="interface_cache">Design cache</string>
+    <string name="interface_clear">Clear temporary files</string>
+    <string name="interface_reset">Reset appearance</string>
+    <string name="interface_confirm">Reset theme, schedule and button? Saved designs, launcher icon and VPN settings will stay.</string>
+</resources>

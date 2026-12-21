@@ -1,5 +1,8 @@
 package app.nebula.vpn.ui.components
 
+import androidx.compose.ui.semantics.selected
+import app.nebula.vpn.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,12 +79,13 @@ fun NebulaServerCard(
     val colors = NebulaTheme.colors
     val shapes = NebulaTheme.shapes
     val spacing = NebulaTheme.spacing
+    val density = app.nebula.vpn.ui.appearance.LocalInterface.current.rows
     val typography = NebulaTheme.typography
     val icons = NebulaTheme.icons
     val motion = NebulaTheme.motion
     val reduceMotion = LocalReduceMotion.current
 
-    val effectiveCountryCode = countryCode ?: detectCountryCode(name)
+    val effectiveCountryCode = remember(name, countryCode) { countryCode ?: detectCountryCode(name) }
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
@@ -107,36 +111,27 @@ fun NebulaServerCard(
     val pingText = when {
         isTesting -> "..."
         pingMs == null -> "--"
-        pingMs < 0 -> "Err"
-        else -> "${pingMs} ms"
+        pingMs < 0 -> "—"
+        else -> "$pingMs ${stringResource(R.string.phone_ms)}"
     }
 
-    val latencyCategory = when {
-        pingMs == null || pingMs < 0 -> ""
-        pingMs < 150 -> "Latency: ${pingMs}ms."
-        pingMs < 400 -> "Latency: ${pingMs}ms."
-        else -> "High latency: ${pingMs}ms."
-    }
-    val subStatusText = buildString {
-        append("$name, $protocol server.")
-        if (!subscriptionName.isNullOrBlank()) append(" Subscription: $subscriptionName.")
-        if (isSelected) append(" Active.")
-        if (latencyCategory.isNotEmpty()) append(" $latencyCategory")
-    }
+    val subStatusText = listOfNotNull(name, protocol, subscriptionName,
+        if (pingMs != null && listDetails.showPing) pingText else null).joinToString(", ")
 
     NebulaSurfaceCard(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = spacing.serverCardMinHeight)
+            .defaultMinSize(minHeight = listOf(60.dp, 66.dp, spacing.serverCardMinHeight, 92.dp)[density])
             .semantics(mergeDescendants = false) {
                 role = Role.Button
+                selected = isSelected
                 contentDescription = subStatusText
             },
         shape = shapes.card,
         selected = isSelected,
         accentHighlight = borderColor,
         contentPaddingHorizontal = spacing.cardPaddingHorizontal,
-        contentPaddingVertical = spacing.sm,
+        contentPaddingVertical = listOf(2.dp, 5.dp, spacing.sm, 16.dp)[density],
         onClick = {
             if (themeConfig.hapticFeedbackEnabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -199,7 +194,7 @@ fun NebulaServerCard(
                 // 48dp Favorite action button
                 NebulaIconButton(
                     icon = icons.resolve(if (isFavorite) NebulaIconRole.STAR_ON else NebulaIconRole.STAR_OFF),
-                    contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                    contentDescription = stringResource(if (isFavorite) R.string.phone_fav_remove else R.string.phone_fav_add),
                     tint = if (isFavorite) colors.statusWarning else colors.textMuted,
                     onClick = {
                         if (themeConfig.hapticFeedbackEnabled) {
@@ -212,7 +207,7 @@ fun NebulaServerCard(
                 // 48dp Server options action button
                 NebulaIconButton(
                     icon = icons.resolve(NebulaIconRole.MORE),
-                    contentDescription = "Server options",
+                    contentDescription = stringResource(R.string.phone_server_options),
                     tint = colors.textMuted,
                     onClick = onMenuClick
                 )
@@ -304,7 +299,7 @@ fun NebulaServerCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 56.dp, minHeight = 32.dp)
+                            .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
                             .clip(shapes.chip)
                             .background(pingColor.copy(alpha = if (colors.isDark) 0.14f else 0.10f))
                             .border(1.dp, pingColor.copy(alpha = 0.30f), shapes.chip)

@@ -1,5 +1,10 @@
 package app.nebula.vpn.desktop.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -66,12 +71,19 @@ fun DesktopApp(state: DesktopAppState) {
                                 else Color.Transparent
                             )
                     ) {
-                        when (state.currentScreen) {
-                            NavScreen.HOME -> HomeScreen(state)
-                            NavScreen.SERVERS -> ServersScreen(state)
-                            NavScreen.ROUTING -> RoutingScreen(state)
-                            NavScreen.TOOLS -> ToolsScreen(state)
-                            NavScreen.SETTINGS -> SettingsScreen(state)
+                        AnimatedContent(
+                            targetState = state.currentScreen,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(100))
+                            }
+                        ) { screen ->
+                            when (screen) {
+                                NavScreen.HOME -> HomeScreen(state)
+                                NavScreen.SERVERS -> ServersScreen(state)
+                                NavScreen.ROUTING -> RoutingScreen(state)
+                                NavScreen.TOOLS -> ToolsScreen(state)
+                                NavScreen.SETTINGS -> SettingsScreen(state)
+                            }
                         }
                     }
                 }

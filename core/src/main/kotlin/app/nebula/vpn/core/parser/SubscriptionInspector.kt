@@ -1,12 +1,7 @@
 package app.nebula.vpn.core.parser
 
 import app.nebula.vpn.core.model.Result
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URI
-import java.net.URL
 import java.nio.charset.StandardCharsets
-import java.util.zip.GZIPInputStream
 
 object SubscriptionInspector {
 
@@ -61,96 +56,14 @@ object SubscriptionInspector {
         extraHeaders: Map<String, String> = emptyMap()
     ): Result<InspectionReport> {
         return try {
-            var currentUrl = urlStr.trim()
-            if (!currentUrl.startsWith("http://", ignoreCase = true) && !currentUrl.startsWith("https://", ignoreCase = true)) {
-                currentUrl = "https://$currentUrl"
+            val response = SubscriptionTransport.get(urlStr, userAgent, extraHeaders, inspectErrors = true)
+            val selectedHeaders = response.headers.filterKeys {
+                it in setOf("content-type", "content-encoding", "content-length", "subscription-userinfo",
+                    "profile-title", "profile-update-interval", "support-url") || "hwid" in it || "device" in it
+            }.mapValues { (name, value) ->
+                if ("hwid" in name || "device" in name || name == "support-url") "present" else value
             }
-
-            var redirects = 0
-            val maxRedirects = 10
-            var connection: HttpURLConnection? = null
-            var responseCode = -1
-            var responseMessage = ""
-            val initialUrl = HttpFetchGuard.validateInitialUrl(currentUrl)
-            val initialHost = initialUrl.host
-
-            while (redirects < maxRedirects) {
-                val targetUrl = if (redirects == 0) initialUrl else HttpFetchGuard.validateRedirectUrl(initialHost, currentUrl)
-
-                val conn = targetUrl.openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = 15000
-                conn.readTimeout = 20000
-                conn.setRequestProperty("User-Agent", userAgent)
-                conn.setRequestProperty("Accept", "*/*")
-                conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
-                extraHeaders.forEach { (k, v) ->
-                    conn.setRequestProperty(k, v)
-                }
-
-                conn.connect()
-                responseCode = conn.responseCode
-                responseMessage = conn.responseMessage ?: ""
-
-                if (responseCode in 300..399) {
-                    val location = conn.getHeaderField("Location")
-                    conn.disconnect()
-                    if (location.isNullOrBlank()) {
-                        return Result.Error(Exception("HTTP redirect $responseCode with empty Location header"))
-                    }
-                    currentUrl = if (location.startsWith("http://", ignoreCase = true) || location.startsWith("https://", ignoreCase = true)) {
-                        location
-                    } else {
-                        targetUrl.toURI().resolve(location).toString()
-                    }
-                    redirects++
-                } else {
-                    connection = conn
-                    break
-                }
-            }
-
-            if (connection == null) {
-                return Result.Error(Exception("Too many HTTP redirects (exceeded $maxRedirects)"))
-            }
-
-            // Collect only allowed headers
-            val selectedHeaders = mutableMapOf<String, String>()
-            val headerCount = connection.headerFields.size
-            for (i in 0 until headerCount) {
-                val key = connection.getHeaderFieldKey(i) ?: continue
-                val lowerKey = key.lowercase()
-                val value = connection.getHeaderField(i) ?: continue
-
-                val isAllowed = lowerKey in listOf(
-                    "content-type",
-                    "content-encoding",
-                    "content-length",
-                    "subscription-userinfo",
-                    "profile-title",
-                    "profile-update-interval"
-                ) || lowerKey == "support-url" || lowerKey.contains("hwid") || lowerKey.contains("device")
-
-                if (isAllowed) {
-                    selectedHeaders[lowerKey] = if (lowerKey == "support-url") "present" else value
-                }
-            }
-
-            val contentEncoding = connection.getHeaderField("Content-Encoding")?.lowercase() ?: ""
-            val stream: InputStream = if (contentEncoding.contains("gzip")) {
-                GZIPInputStream(connection.inputStream)
-            } else if (responseCode in 200..299) {
-                connection.inputStream
-            } else {
-                connection.errorStream ?: connection.inputStream
-            }
-
-            val rawBody = try {
-                HttpFetchGuard.readBoundedUtf8(stream)
-            } finally {
-                connection.disconnect()
-            }
-
+            val rawBody = response.body
             val bodyBytes = rawBody.toByteArray(StandardCharsets.UTF_8).size
             val detectedFormat = detectFormat(rawBody)
 
@@ -176,9 +89,9 @@ object SubscriptionInspector {
 
             Result.Success(
                 InspectionReport(
-                    httpStatus = responseCode,
-                    httpMessage = responseMessage,
-                    redirectsFollowed = redirects,
+                    httpStatus = response.status,
+                    httpMessage = response.message,
+                    redirectsFollowed = response.redirects,
                     selectedHeaders = selectedHeaders,
                     bodySizeBytes = bodyBytes,
                     detectedFormat = detectedFormat,

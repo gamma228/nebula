@@ -524,11 +524,11 @@
     <string name="onboarding_perm_notif_desc">Сохраняет стабильность в фоне и даёт кнопку отключения.</string>
     <string name="onboarding_perm_notif_grant">Разрешить уведомления</string>
     <string name="onboarding_perm_notif_granted">Уведомления разрешены</string>
-    <string name="home_hero_ready">ГОТОВО К ПОДКЛЮЧЕНИЮ</string>
-    <string name="home_hero_connecting">УСТАНОВКА ТУННЕЛЯ</string>
-    <string name="home_hero_connected">%1$s · ТУННЕЛЬ ЗАШИФРОВАН</string>
-    <string name="home_hero_degraded">%1$s · НЕТ ТРАФИКА (ДОКТОР)</string>
-    <string name="home_hero_error">ОШИБКА ПОДКЛЮЧЕНИЯ</string>
+    <string name="home_hero_ready">Готово к подключению</string>
+    <string name="home_hero_connecting">Подключение…</string>
+    <string name="home_hero_connected">%1$s · Подключено</string>
+    <string name="home_hero_degraded">%1$s · Проверьте соединение</string>
+    <string name="home_hero_error">Ошибка подключения</string>
     <string name="home_error_check_doctor">Открыть Доктор</string>
     <string name="home_error_retry">Повторить</string>
     <string name="home_total_traffic">Всего</string>
@@ -639,4 +639,17 @@
     <string name="settings_sub_auto_update_off">Выключено</string>
     <string name="settings_sub_auto_update_hours">Каждые %1$d ч</string>
     <string name="routing_geosite_presets">Быстрые правила GeoSite и GeoIP</string>
+    <string name="app_filter_all">Все</string>
+    <string name="app_filter_selected">Выбрано (%1$d)</string>
+    <string name="app_filter_unselected">Не выбраны</string>
+    <string name="app_invert_selection">Инвертировать</string>
+    <string name="app_export_list">Копировать</string>
+    <string name="app_export_copied">Скопировано пакетов: %1$d</string>
+    <string name="app_import_hint">Вставьте пакеты или маски (например: ru.yandex.*, ru.sberbankmobile, списки из v2rayNG / Hiddify / FlClash / JSON)</string>
+    <string name="app_import_mode_add">Добавить</string>
+    <string name="app_import_mode_replace">Заменить</string>
+    <string name="app_import_detected">Распознано записей: %1$d</string>
+    <string name="app_import_result_toast">Импортировано: %1$d (всего выбрано: %2$d)</string>
+    <string name="app_import_result_switched_toast">Импортировано: %1$d · включён режим обхода приложений</string>
+    <string name="app_import_empty_toast">Не найдено корректных имён пакетов</string>
 </resources>

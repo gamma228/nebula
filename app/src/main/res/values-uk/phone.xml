@@ -1,0 +1,22 @@
+<resources>
+    <string name="phone_traffic">Трафік</string>
+    <string name="phone_down">Завантаження</string>
+    <string name="phone_up">Віддача</string>
+    <string name="phone_ms">мс</string>
+    <string name="phone_add_server">Додати</string>
+    <string name="phone_no_matches">Нічого не знайдено</string>
+    <string name="phone_no_matches_hint">Змініть запит або скиньте фільтри.</string>
+    <string name="phone_reset">Скинути фільтри</string>
+    <string name="phone_clear">Очистити пошук</string>
+    <string name="phone_matches">%1$d із %2$d</string>
+    <string name="phone_fav_add">До обраного</string>
+    <string name="phone_fav_remove">Прибрати з обраного</string>
+    <string name="phone_server_options">Дії із сервером</string>
+    <string name="phone_sort_reset">Відновити порядок</string>
+    <string name="phone_sort_ping">За затримкою</string>
+    <string name="phone_stop_ping">Зупинити перевірку</string>
+    <string name="phone_ping_all">Перевірити затримку серверів</string>
+    <string name="phone_protocol">Протокол</string>
+    <string name="phone_search">Назва, адреса чи протокол</string>
+    <string name="polaris_retrying">Повторне підключення</string>
+</resources>

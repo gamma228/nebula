@@ -181,8 +181,46 @@ class AppearanceViewModel @Inject constructor(
         }
     }
 
+    fun saveDesign(draft: ThemeConfig, imported: Boolean, existing: String?, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val prefix = if (imported) "import_" else "saved_"
+            val result = runCatching {
+                val path = draft.backgroundImageUri
+                val permanent = withContext(Dispatchers.IO) {
+                    if (path != null && java.io.File(path).parentFile == context.cacheDir &&
+                        java.io.File(path).name.startsWith("design_")) {
+                        val target = java.io.File(context.filesDir, java.io.File(path).name)
+                        java.io.File(path).copyTo(target, overwrite = true).absolutePath
+                    } else path
+                }
+                val next = draft.copy(presetId = existing ?: (prefix + UUID.randomUUID()), name = draft.name.trim().take(40),
+                    backgroundImageUri = permanent).clamped()
+                themeRepository.saveCustomTheme(next.name, next)
+                applyThemeSafely(next)
+            }
+            done(result.isSuccess)
+        }
+    }
+
     fun applySavedTheme(theme: ThemeConfig) {
         applyThemeSafely(theme)
+    }
+
+    fun applyCatalogTheme(preset: ThemeConfig) {
+        val current = activeTheme.value
+        val next = preset.copy(
+            backgroundType = if (preset.backgroundImageUri.isNullOrBlank()) BackgroundType.SOLID else preset.backgroundType,
+            backgroundAnimated = true,
+            motionMode = "FULL",
+            reduceMotion = false,
+            liteUiMode = false,
+            launcherIconAlias = current.launcherIconAlias,
+            homeModuleVisibility = current.homeModuleVisibility,
+            homeModuleOrder = current.homeModuleOrder,
+            recentColors = current.recentColors,
+            favoriteColors = current.favoriteColors
+        ).clamped()
+        applyThemeSafely(next)
     }
 
     fun duplicateSavedTheme(theme: ThemeConfig) {
@@ -409,14 +447,12 @@ class AppearanceViewModel @Inject constructor(
     // Icons & Motion
     fun setIconStyle(style: IconStyle) = applyImmediate { it.copy(iconStyle = style) }
     fun setIconScale(scale: Float) = applyImmediate { it.copy(iconScale = scale) }
-    fun setLiteUiMode(enabled: Boolean) = applyImmediate {
-        it.copy(
-            liteUiMode = enabled,
-            motionMode = if (enabled && it.motionMode == "FULL") "REDUCED" else it.motionMode,
-            backgroundParallax = if (enabled) false else it.backgroundParallax,
-            backgroundAnimated = if (enabled) false else it.backgroundAnimated
-        )
+    fun setLiteUiMode(enabled: Boolean) = applyImmediate { it.copy(liteUiMode = enabled) }
+
+    fun setScreenItem(key: String, enabled: Boolean) = applyImmediate {
+        it.copy(homeModuleVisibility = it.homeModuleVisibility + (key to enabled))
     }
+
     fun setHapticFeedback(enabled: Boolean) = applyImmediate { it.copy(hapticFeedbackEnabled = enabled) }
     fun setMotionMode(mode: String) = applyImmediate {
         it.copy(motionMode = mode, reduceMotion = mode != "FULL")

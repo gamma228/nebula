@@ -74,7 +74,7 @@ object ClashApiClient {
             val conn = openConnection("http://127.0.0.1:$port/connections", "GET", secret)
             try {
                 if (conn.responseCode == 200) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val body = app.nebula.vpn.core.parser.HttpFetchGuard.readBoundedUtf8(conn.inputStream)
                     json.decodeFromString<ConnectionsSnapshot>(body)
                 } else {
                     null
@@ -132,7 +132,7 @@ object ClashApiClient {
             val conn = openConnection("http://127.0.0.1:$port/proxies", "GET", secret)
             try {
                 if (conn.responseCode != 200) return@withContext emptyMap()
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val body = app.nebula.vpn.core.parser.HttpFetchGuard.readBoundedUtf8(conn.inputStream)
                 val root = json.parseToJsonElement(body).jsonObject
                 val proxiesObj = root["proxies"]?.jsonObject ?: return@withContext emptyMap()
                 proxiesObj.entries.associate { (key, value) ->
@@ -198,7 +198,9 @@ object ClashApiClient {
     }
 
     private fun openConnection(url: String, method: String, secret: String?): HttpURLConnection {
-        return (URL(url).openConnection() as HttpURLConnection).apply {
+        return (URL(url).openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            useCaches = false
             connectTimeout = 1500
             readTimeout = 2000
             requestMethod = method

@@ -2,13 +2,10 @@ package app.nebula.vpn.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -20,19 +17,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SettingsInputComponent
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,11 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +61,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.nebula.vpn.R
 import app.nebula.vpn.core.model.AppRoutingMode
+import app.nebula.vpn.core.model.ConnectControlStyle
 import app.nebula.vpn.core.model.ConnectionState
 import app.nebula.vpn.core.model.ProxyProfile
 import app.nebula.vpn.core.model.TrafficStats
@@ -72,14 +69,16 @@ import app.nebula.vpn.data.database.entity.SubscriptionEntity
 import app.nebula.vpn.ui.components.DemoModeControlDialog
 import app.nebula.vpn.ui.components.NebulaBanner
 import app.nebula.vpn.ui.components.NebulaBannerTone
+import app.nebula.vpn.ui.components.NebulaColumnCard
 import app.nebula.vpn.ui.components.NebulaConnectControl
 import app.nebula.vpn.ui.components.NebulaFormatters
 import app.nebula.vpn.ui.components.NebulaIconButton
-import app.nebula.vpn.ui.components.NebulaPrimaryButton
-import app.nebula.vpn.ui.components.NebulaSecondaryButton
-import app.nebula.vpn.ui.components.NebulaStatusHeader
-import app.nebula.vpn.ui.components.NebulaColumnCard
-import app.nebula.vpn.ui.components.NebulaTrafficChart
+import app.nebula.vpn.ui.phone.*
+import app.nebula.vpn.ui.appearance.Face
+import app.nebula.vpn.ui.appearance.buttonLibrary
+import app.nebula.vpn.ui.appearance.StudioControl
+import app.nebula.vpn.ui.theme.LocalAmbientAnimationsActive
+import app.nebula.vpn.ui.theme.LocalReduceMotion
 import app.nebula.vpn.ui.theme.LocalThemeConfig
 import app.nebula.vpn.ui.theme.NebulaTheme
 
@@ -94,6 +93,10 @@ private fun ConnectionState.errorMessageOrNull(): String? = when (this) {
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
+    servers: app.nebula.vpn.ui.servers.ServersViewModel,
+    pauseBackdrop: androidx.compose.runtime.MutableState<Boolean>,
+    rules: List<app.nebula.vpn.core.model.RoutingRule>,
+    onAppearance: () -> Unit,
     onNavigateToServers: () -> Unit,
     onRequestConnect: () -> Unit = {},
     onNavigateToRouting: () -> Unit = {},
@@ -150,9 +153,32 @@ fun HomeScreen(
 
     val themeConfig = LocalThemeConfig.current
     val spacing = NebulaTheme.spacing
+    var sheet by remember { mutableStateOf(false) }
+    val paused = sheet || showDemoDialog
+    DisposableEffect(paused) {
+        pauseBackdrop.value = paused
+        onDispose { pauseBackdrop.value = false }
+    }
+    val phase = Phase.of(connectionState)
+    val quiet = LocalReduceMotion.current || !LocalAmbientAnimationsActive.current || paused
+    val current = remember(selectedProfile, allProfiles) {
+        selectedProfile?.let { active -> allProfiles.firstOrNull { it.id == active.id } ?: active }
+    }
+    val dock = current != null && themeConfig.isHomeModuleVisible("SERVER_CARD") &&
+        themeConfig.homeModuleOrder.contains("SERVER_CARD")
+    val shortScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 730
+    if (sheet) ServerPicker(allProfiles, servers.subscriptions.collectAsState().value, current?.id, { sheet = false },
+        { servers.selectProfile(it); sheet = false }, servers::toggleFavorite,
+        { sheet = false; onNavigateToServers() })
     val rawOrder = themeConfig.homeModuleOrder.map { if (it == "QUICK_NODES") "QUICK_ACTIONS" else it }.distinct()
     val moduleOrder = if ("CONNECT_CONTROL" in rawOrder) rawOrder else listOf("CONNECT_CONTROL") + rawOrder
-    val visibleModules = moduleOrder.filter { it == "CONNECT_CONTROL" || themeConfig.isHomeModuleVisible(it) }
+    val visible = moduleOrder.filter { it == "CONNECT_CONTROL" || themeConfig.isHomeModuleVisible(it) }
+    val joinedChart = visible.zipWithNext().any { it.first == "TELEMETRY_HEADER" && it.second == "BANDWIDTH_CHART" }
+    val visibleModules = visible.filterNot {
+        (it == "SERVER_CARD" && dock) || (it == "BANDWIDTH_CHART" && (joinedChart || connectionState !is ConnectionState.Connected)) ||
+            (allProfiles.isEmpty() && !connectionState.isConnected && it in listOf("SERVER_CARD", "TELEMETRY_HEADER")) ||
+            (it == "SUBSCRIPTION_CARD" && allProfiles.isEmpty() && activeSub == null)
+    }
 
     val renderModule: @Composable (String) -> Unit = { moduleKey ->
         val sizeTier = themeConfig.homeModuleSizes[moduleKey] ?: "NORMAL"
@@ -160,7 +186,9 @@ fun HomeScreen(
             "CONNECT_CONTROL" -> HeroConnectionModule(
                 connectionState = connectionState,
                 selectedProfile = selectedProfile,
-                hasServers = allProfiles.isNotEmpty(),
+                hasServers = allProfiles.isNotEmpty() && current != null,
+                quiet = quiet, seconds = durationSeconds, phase = phase,
+                shortScreen = shortScreen,
                 sizeTier = sizeTier,
                 onConnectClick = {
                     if (connectionState is ConnectionState.Connected ||
@@ -174,14 +202,15 @@ fun HomeScreen(
                 },
                 onOpenDoctor = onNavigateToDoctor,
                 onRetry = onRequestConnect,
-                onAddServer = onNavigateToServers
+                onAddServer = if (allProfiles.isEmpty()) onNavigateToServers else { { sheet = true } }
             )
 
             "TELEMETRY_HEADER" -> TelemetryModule(
                 trafficStats = trafficStats,
-                durationSeconds = durationSeconds,
-                pingMs = selectedProfile?.lastPingMs,
-                sizeTier = sizeTier
+                quiet = quiet,
+                sizeTier = sizeTier, connectionState = connectionState,
+                downloadHistory = downloadHistory, uploadHistory = uploadHistory,
+                joinedChart = joinedChart, chartTier = themeConfig.homeModuleSizes["BANDWIDTH_CHART"]
             )
 
             "BANDWIDTH_CHART" -> BandwidthChartModule(
@@ -233,22 +262,16 @@ fun HomeScreen(
             .statusBarsPadding()
     ) {
         val useTwoColumn = maxWidth >= 680.dp
-
+        Column(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f).fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.md, vertical = spacing.xs),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            HomeTopBrandHeader(
-                connectionState = connectionState,
-                isDemoMode = isDemoMode,
-                onDemoBadgeClick = { showDemoDialog = true }
-            )
-
-            Spacer(modifier = Modifier.height(spacing.sm))
-
+            PolarisHeader(isDemoMode, { showDemoDialog = true }, onAppearance)
+            Spacer(Modifier.height(8.dp))
             if (useTwoColumn) {
                 val primaryKeys = setOf("CONNECT_CONTROL", "SERVER_CARD", "IP_INFO")
                 val leftModules = visibleModules.filter { it in primaryKeys }
@@ -285,168 +308,38 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(spacing.lg))
+            Spacer(modifier = Modifier.height(16.dp))
         }
-    }
-}
-
-@Composable
-private fun HomeTopBrandHeader(
-    connectionState: ConnectionState,
-    isDemoMode: Boolean,
-    onDemoBadgeClick: () -> Unit
-) {
-    val colors = NebulaTheme.colors
-    val spacing = NebulaTheme.spacing
-    val shapes = NebulaTheme.shapes
-    val typography = NebulaTheme.typography
-
-    val connected = connectionState as? ConnectionState.Connected
-    val isDegraded = connected?.isDegraded == true
-    val (statusText, statusIcon, statusBg, statusFg) = when (connectionState) {
-        is ConnectionState.Connected -> if (isDegraded) {
-            QuadStatus(
-                stringResource(R.string.state_connected_degraded),
-                Icons.Default.WarningAmber,
-                colors.statusWarningContainer,
-                colors.statusWarning
-            )
-        } else {
-            QuadStatus(
-                stringResource(R.string.state_connected),
-                Icons.Default.Shield,
-                colors.statusOkContainer,
-                colors.statusOk
-            )
-        }
-
-        is ConnectionState.Connecting, is ConnectionState.Reconnecting -> QuadStatus(
-            stringResource(R.string.state_connecting),
-            Icons.Default.Sync,
-            colors.statusWarningContainer,
-            colors.statusWarning
-        )
-
-        is ConnectionState.Error, is ConnectionState.Failed -> QuadStatus(
-            stringResource(R.string.state_error_short),
-            Icons.Default.ErrorOutline,
-            colors.statusErrorContainer,
-            colors.statusError
-        )
-
-        else -> QuadStatus(
-            stringResource(R.string.state_disconnected),
-            Icons.Default.Shield,
-            colors.surfaceElevated,
-            colors.textMuted
-        )
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = spacing.xxs),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f, fill = false)
-        ) {
-            Text(
-                text = "NEBULA",
-                style = typography.titleMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.4.sp
-                ),
-                color = colors.primary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            if (isDemoMode) {
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clickable(onClick = onDemoBadgeClick),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(shapes.chip)
-                            .background(colors.statusWarningContainer)
-                            .border(1.dp, colors.statusWarning.copy(alpha = 0.5f), shapes.chip)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.demo_mode_badge),
-                            style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.statusWarning,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+        val dockedProfile = if (dock) current else null
+        if (dockedProfile != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val quick = themeConfig.isHomeModuleVisible("QUICK_ACTIONS")
+                val selectors = themeConfig.homeModuleVisibility["SELECTORS"] ?: quick
+                val folders = themeConfig.homeModuleVisibility["FOLDERS"] ?: quick
+                if (selectors || folders) {
+                    RuleLinks(rules.count { it.isEnabled }, onNavigateToRouting, { sheet = true }, selectors, folders)
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .clip(shapes.chip)
-                        .background(colors.surfaceElevated)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "CORE",
-                        style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textSecondary,
-                        maxLines = 1
-                    )
-                }
+                val flag = remember(dockedProfile.name) { NebulaFormatters.getCountryFlag(dockedProfile.name) }
+                ServerDock(dockedProfile.name.removePrefix(flag).trim().ifBlank { dockedProfile.name },
+                    dockedProfile.protocol.name + if (dockedProfile.tls.realityPublicKey.isNotEmpty()) " · Reality" else if (dockedProfile.tls.enabled) " · TLS" else "",
+                    flag, dockedProfile.lastPingMs, dockedProfile.isFavorite, isTestingPing,
+                    stringResource(R.string.phone_ms), stringResource(R.string.home_change_server),
+                    stringResource(R.string.home_ping_now),
+                    stringResource(if (dockedProfile.isFavorite) R.string.phone_fav_remove else R.string.phone_fav_add),
+                    open = { sheet = true }, measure = viewModel::pingActiveServer,
+                    toggle = { servers.toggleFavorite(dockedProfile.id) }, quiet = quiet)
             }
         }
-
-        Spacer(modifier = Modifier.width(4.dp))
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(shapes.chip)
-                .background(statusBg)
-                .border(1.dp, statusFg.copy(alpha = 0.35f), shapes.chip)
-                .semantics { liveRegion = LiveRegionMode.Polite }
-                .padding(horizontal = spacing.xs, vertical = 6.dp)
-        ) {
-            Icon(
-                imageVector = statusIcon,
-                contentDescription = null,
-                tint = statusFg,
-                modifier = Modifier.size(14.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = statusText,
-                style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = statusFg,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
-
-private data class QuadStatus(
-    val text: String,
-    val icon: ImageVector,
-    val bg: androidx.compose.ui.graphics.Color,
-    val fg: androidx.compose.ui.graphics.Color
-)
 
 @Composable
 private fun HeroConnectionModule(
     connectionState: ConnectionState,
     selectedProfile: ProxyProfile?,
     hasServers: Boolean,
+    quiet: Boolean, seconds: Long, phase: Phase, shortScreen: Boolean,
     sizeTier: String,
     onConnectClick: () -> Unit,
     onOpenDoctor: () -> Unit,
@@ -461,48 +354,76 @@ private fun HeroConnectionModule(
     val isDegraded = connected?.isDegraded == true
     val isConnecting = connectionState is ConnectionState.Connecting || connectionState is ConnectionState.Reconnecting
     val errorMessage = connectionState.errorMessageOrNull()
-    val proto = selectedProfile?.protocol?.name ?: "SING-BOX"
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (sizeTier != "COMPACT") {
-            Spacer(modifier = Modifier.height(spacing.xs))
+        val compact = shortScreen || sizeTier == "COMPACT"
+        val status = when (phase) {
+            Phase.Idle -> R.string.state_disconnected
+            Phase.Online -> R.string.state_connected
+            Phase.Retrying -> R.string.polaris_retrying
+            Phase.Starting -> R.string.state_connecting
+            Phase.Degraded -> R.string.state_connected_degraded
+            Phase.Stopping -> R.string.state_disconnecting
+            Phase.Failed -> R.string.state_error_short
         }
+        val config = LocalThemeConfig.current
+        TimerStatus(seconds, stringResource(status), phase, quiet, compact,
+            config.homeModuleVisibility["TIMER"] != false, config.homeModuleVisibility["STATUS"] != false,
+            config.connectedStatusHex?.let { app.nebula.vpn.ui.theme.parseColor(it, colors.connConnected) } ?: colors.connConnected)
+        Spacer(Modifier.height(8.dp))
 
-        NebulaConnectControl(
-            state = connectionState,
-            onClick = onConnectClick
-        )
-
-        Spacer(modifier = Modifier.height(spacing.xs))
-
-        val subLabel = when {
-            errorMessage != null -> stringResource(R.string.home_hero_error)
-            connected != null && isDegraded -> stringResource(R.string.home_hero_degraded, proto)
-            connected != null -> stringResource(R.string.home_hero_connected, proto)
-            isConnecting -> stringResource(R.string.home_hero_connecting)
-            else -> stringResource(R.string.home_hero_ready)
+        val needsServer = !hasServers && connected == null && !isConnecting &&
+            connectionState !is ConnectionState.Disconnecting
+        val haptic = LocalHapticFeedback.current
+        var lastPhase by remember { mutableStateOf(phase) }
+        androidx.compose.runtime.LaunchedEffect(phase) {
+            if (phase != lastPhase && config.hapticFeedbackEnabled && !quiet) {
+                when (phase) {
+                    Phase.Online -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    Phase.Idle, Phase.Failed, Phase.Degraded -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    else -> Unit
+                }
+            }
+            lastPhase = phase
         }
-        val subColor = when {
-            errorMessage != null -> colors.statusError
-            connected != null && isDegraded -> colors.statusWarning
-            connected != null -> colors.primary
-            isConnecting -> colors.statusWarning
-            else -> colors.textMuted
+        val action = when {
+            connectionState is ConnectionState.Disconnecting -> R.string.state_disconnecting
+            needsServer -> R.string.phone_add_server
+            isConnecting -> R.string.common_cancel
+            connected != null -> R.string.action_disconnect
+            errorMessage != null -> R.string.home_error_retry
+            else -> R.string.action_connect
         }
-        Text(
-            text = subLabel,
-            style = typography.labelMedium.copy(
-                letterSpacing = 0.6.sp,
-                fontWeight = FontWeight.SemiBold
-            ),
-            color = subColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
+        val press = if (needsServer) onAddServer else if (errorMessage != null) onRetry else onConnectClick
+        val button = buttonLibrary().active
+        val actionIcon = when {
+                needsServer -> Icons.Default.Add
+                isConnecting -> Icons.Default.Close
+                errorMessage != null -> Icons.Default.Refresh
+                isDegraded -> Icons.Default.WarningAmber
+                connected != null -> Icons.Default.VerifiedUser
+                else -> Icons.Default.PowerSettingsNew
+            }
+        val onPress = {
+            if (config.hapticFeedbackEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            press()
+        }
+        if (button.face != Face.THEME) {
+            StudioControl(button, connectionState, stringResource(action), actionIcon, quiet, compact, onPress)
+        } else if (config.connectControlStyle == ConnectControlStyle.CLASSIC_ORB &&
+            config.direction == app.nebula.vpn.core.model.DesignDirection.AURORA_GLASS) {
+            OrbitControl(connectionState, stringResource(action), actionIcon, onPress = onPress, quiet = quiet,
+                compact = compact, scale = config.connectControlScale,
+                intensity = config.connectControlGlowIntensity, animationSpeed = config.connectAnimationSpeed)
+        } else {
+            NebulaConnectControl(state = connectionState, onClick = press, actionLabel = stringResource(action))
+        }
+        if (phase == Phase.Idle && !needsServer && !shortScreen) {
+            Text(stringResource(R.string.home_hero_ready), color = colors.textSecondary, style = typography.bodySmall)
+        }
         if (errorMessage != null) {
             Spacer(modifier = Modifier.height(spacing.sm))
             NebulaBanner(
@@ -512,90 +433,45 @@ private fun HeroConnectionModule(
                 actionText = stringResource(R.string.home_error_check_doctor),
                 onActionClick = onOpenDoctor
             )
-            Spacer(modifier = Modifier.height(spacing.xs))
-            NebulaSecondaryButton(
-                text = stringResource(R.string.home_error_retry),
-                onClick = onRetry,
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else if (!hasServers && connected == null && !isConnecting) {
+        } else if (needsServer) {
             Spacer(modifier = Modifier.height(spacing.sm))
-            NebulaColumnCard(
-                accentHighlight = colors.primary,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.home_empty_hero_title),
-                    style = typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.home_empty_hero_desc),
-                    style = typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                Spacer(modifier = Modifier.height(spacing.sm))
-                NebulaPrimaryButton(
-                    text = stringResource(R.string.home_empty_add_action),
-                    leadingIcon = Icons.Default.Add,
-                    onClick = onAddServer,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            Text(stringResource(R.string.home_empty_hero_title), style = typography.titleMedium,
+                color = colors.textPrimary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.home_empty_hero_desc), style = typography.bodyMedium,
+                color = colors.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(0.92f))
         }
     }
 }
 
 @Composable
 private fun TelemetryModule(
-    trafficStats: TrafficStats,
-    durationSeconds: Long,
-    pingMs: Long?,
-    sizeTier: String
+    trafficStats: TrafficStats, quiet: Boolean, sizeTier: String, connectionState: ConnectionState,
+    downloadHistory: List<Long>, uploadHistory: List<Long>, joinedChart: Boolean, chartTier: String?
 ) {
-    val colors = NebulaTheme.colors
-    val spacing = NebulaTheme.spacing
-    val typography = NebulaTheme.typography
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.xs)
-    ) {
-        NebulaStatusHeader(
-            downloadBps = trafficStats.downloadSpeedBps,
-            uploadBps = trafficStats.uploadSpeedBps,
-            durationSeconds = durationSeconds,
-            pingMs = pingMs
-        )
-
-        if (sizeTier == "LARGE" || trafficStats.totalDownloadBytes + trafficStats.totalUploadBytes > 0L) {
-            NebulaColumnCard(
-                contentPaddingHorizontal = spacing.md,
-                contentPaddingVertical = spacing.xs,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.home_total_traffic),
-                        style = typography.labelSmall,
-                        color = colors.textMuted,
-                        maxLines = 1,
-                        modifier = Modifier.padding(end = spacing.sm)
-                    )
-                    Text(
-                        text = "↓ ${NebulaFormatters.formatBytes(trafficStats.totalDownloadBytes)} · ↑ ${NebulaFormatters.formatBytes(trafficStats.totalUploadBytes)}",
-                        style = typography.labelSmall.tnum().copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+    val connected = connectionState as? ConnectionState.Connected
+    val height = when (chartTier) {
+        "COMPACT" -> 52.dp
+        "LARGE" -> 118.dp
+        else -> 76.dp
+    }
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(sizeTier == "LARGE") }
+    Column(verticalArrangement = Arrangement.spacedBy(Polaris.unit)) {
+        RateSummary(trafficStats, stringResource(R.string.phone_traffic), stringResource(R.string.phone_down),
+            stringResource(R.string.phone_up), expanded) { expanded = !expanded }
+        androidx.compose.animation.AnimatedVisibility(expanded,
+            enter = if (quiet) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.expandVertically(),
+            exit = if (quiet) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.shrinkVertically()) {
+            PhoneTraffic(
+                trafficStats, 0L, stringResource(R.string.phone_traffic),
+                stringResource(R.string.phone_down), stringResource(R.string.phone_up),
+                stringResource(R.string.home_total_traffic), NebulaTheme.shapes.card,
+                compact = sizeTier == "COMPACT", showTotals = connected != null || sizeTier == "LARGE",
+                chart = if (joinedChart && connected != null) {
+                    { PhoneChart(downloadHistory, uploadHistory, connected.isDegraded, Modifier.height(height)) }
+                } else null
+            )
         }
     }
 }
@@ -628,7 +504,7 @@ private fun BandwidthChartModule(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.home_traffic_chart_title).uppercase(),
+                    text = stringResource(R.string.home_traffic_chart_title),
                     style = typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
@@ -651,10 +527,10 @@ private fun BandwidthChartModule(
                 )
             }
             Spacer(modifier = Modifier.height(spacing.xxs))
-            NebulaTrafficChart(
-                downloadHistory = downloadHistory,
-                uploadHistory = uploadHistory,
-                isDegraded = connected?.isDegraded == true,
+            PhoneChart(
+                download = downloadHistory,
+                upload = uploadHistory,
+                degraded = connected?.isDegraded == true,
                 modifier = Modifier.height(chartHeight)
             )
         }
@@ -669,149 +545,12 @@ private fun ActiveServerCard(
     onClick: () -> Unit,
     onPing: () -> Unit
 ) {
-    val colors = NebulaTheme.colors
-    val shapes = NebulaTheme.shapes
-    val spacing = NebulaTheme.spacing
-    val typography = NebulaTheme.typography
-    val flag = NebulaFormatters.getCountryFlag(profile?.name ?: "")
-
-    NebulaColumnCard(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(spacing.iconContainerSize)
-                        .clip(CircleShape)
-                        .background(colors.surfaceElevated)
-                        .border(shapes.borderWidth, colors.borderSubtle, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = flag, style = typography.titleSmall)
-                }
-
-                Spacer(modifier = Modifier.width(spacing.sm))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.home_active_node).uppercase(),
-                        style = typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        ),
-                        color = colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = profile?.name ?: stringResource(R.string.home_no_server_selected),
-                        style = typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (profile != null) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(shapes.chip)
-                                    .background(colors.primaryContainer)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = profile.protocol.name,
-                                    style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.primary
-                                )
-                            }
-                            if (sizeTier != "COMPACT") {
-                                Text(
-                                    text = "${profile.server}:${profile.port}",
-                                    style = typography.bodySmall.tnum(),
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = stringResource(R.string.home_tap_to_change),
-                                style = typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val ping = profile?.lastPingMs
-                val pingColor = when {
-                    ping == null -> colors.textMuted
-                    ping < 0 -> colors.statusError
-                    ping < 120 -> colors.statusOk
-                    ping < 250 -> colors.statusWarning
-                    else -> colors.statusError
-                }
-                if (ping != null) {
-                    Box(
-                        modifier = Modifier
-                            .clip(shapes.chip)
-                            .background(pingColor.copy(alpha = 0.14f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (ping >= 0) "$ping ms" else "--",
-                            style = typography.labelSmall.tnum().copy(fontWeight = FontWeight.Bold),
-                            color = pingColor
-                        )
-                    }
-                }
-                if (profile != null) {
-                    if (isTestingPing) {
-                        Box(
-                            modifier = Modifier.size(48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = colors.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else {
-                        NebulaIconButton(
-                            icon = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.home_ping_now),
-                            onClick = onPing,
-                            tint = colors.primary
-                        )
-                    }
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                    contentDescription = stringResource(R.string.home_change_server),
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-        }
-    }
+    val name = profile?.name ?: stringResource(R.string.home_no_server_selected)
+    val flag = remember(name) { NebulaFormatters.getCountryFlag(name) }
+    val clean = remember(name, flag) { name.removePrefix(flag).trimStart().ifBlank { name } }
+    PhoneServer(clean, profile?.protocol?.name, flag, profile?.lastPingMs, isTestingPing,
+        stringResource(R.string.home_change_server), stringResource(R.string.home_ping_now),
+        stringResource(R.string.phone_ms), NebulaTheme.shapes.card, sizeTier == "COMPACT", onClick, onPing)
 }
 
 @Composable
@@ -822,171 +561,12 @@ private fun SubscriptionModule(
     onManage: () -> Unit
 ) {
     val colors = NebulaTheme.colors
-    val shapes = NebulaTheme.shapes
-    val spacing = NebulaTheme.spacing
-    val typography = NebulaTheme.typography
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.home_section_subscription).uppercase(),
-            style = typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            ),
-            color = colors.textMuted,
-            modifier = Modifier.padding(horizontal = spacing.xxs, vertical = 2.dp)
-        )
-        Spacer(modifier = Modifier.height(spacing.xs))
-
-        if (subscription == null) {
-            NebulaColumnCard(
-                onClick = onManage,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(spacing.iconContainerSize)
-                                .clip(shapes.chip)
-                                .background(colors.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(spacing.sm))
-                        Column {
-                            Text(
-                                text = stringResource(R.string.home_add_subscription),
-                                style = typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = stringResource(R.string.home_add_subscription_desc),
-                                style = typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        } else {
-            val usedBytes = (subscription.uploadBytes ?: 0L) + (subscription.downloadBytes ?: 0L)
-            val totalBytes = subscription.totalBytes ?: 0L
-            val expireMs = (subscription.expireEpochSeconds ?: 0L) * 1000L
-            val nowMs = System.currentTimeMillis()
-            val isExpired = expireMs in 1L until nowMs
-            val daysLeft = if (expireMs > 0L) {
-                ((expireMs - nowMs) / (1000L * 60L * 60L * 24L)).toInt().coerceAtLeast(0)
-            } else -1
-            val progress = if (totalBytes > 0L) (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
-
-            NebulaColumnCard(
-                onClick = onManage,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = subscription.title.ifBlank { stringResource(R.string.home_section_subscription) },
-                            style = typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val statusColor = if (isExpired) colors.statusError else colors.statusOk
-                        val expiryText = when {
-                            isExpired -> stringResource(R.string.home_subscription_expired)
-                            daysLeft >= 0 -> "${stringResource(R.string.home_subscription_active)} · ${stringResource(R.string.servers_days_remaining, daysLeft)}"
-                            else -> "${stringResource(R.string.home_subscription_active)} · ${stringResource(R.string.servers_permanent)}"
-                        }
-                        Text(
-                            text = expiryText,
-                            style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = statusColor
-                        )
-                    }
-
-                    if (isRefreshing) {
-                        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(
-                                color = colors.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else {
-                        NebulaIconButton(
-                            icon = Icons.Default.Sync,
-                            contentDescription = stringResource(R.string.home_action_subscriptions),
-                            onClick = onRefresh,
-                            tint = colors.primary
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(spacing.xs))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (totalBytes > 0L) {
-                            "${NebulaFormatters.formatBytes(usedBytes)} / ${NebulaFormatters.formatBytes(totalBytes)}"
-                        } else {
-                            "${NebulaFormatters.formatBytes(usedBytes)} / ${stringResource(R.string.servers_unlimited)}"
-                        },
-                        style = typography.bodySmall.tnum(),
-                        color = colors.textSecondary
-                    )
-                    if (expireMs > 0L) {
-                        Text(
-                            text = NebulaFormatters.formatShortDate(expireMs),
-                            style = typography.bodySmall.tnum(),
-                            color = colors.textMuted
-                        )
-                    }
-                }
-
-                if (totalBytes > 0L) {
-                    Spacer(modifier = Modifier.height(spacing.xs))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        color = if (progress > 0.88f) colors.statusWarning else colors.primary,
-                        trackColor = colors.surfaceElevated,
-                        strokeCap = StrokeCap.Round,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(shapes.chip)
-                    )
-                }
-            }
+    if (subscription == null) {
+        androidx.compose.material3.TextButton(onClick = onManage) {
+            Text(stringResource(R.string.home_add_subscription), color = colors.primary)
         }
+    } else {
+        CompactPlan(subscription, isRefreshing, onRefresh, onManage)
     }
 }
 
@@ -1013,7 +593,7 @@ private fun QuickActionsModule(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = stringResource(R.string.home_quick_actions).uppercase(),
+            text = stringResource(R.string.home_quick_actions),
             style = typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp

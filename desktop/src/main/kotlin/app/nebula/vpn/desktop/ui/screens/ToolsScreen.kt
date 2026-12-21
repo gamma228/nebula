@@ -15,9 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -33,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,12 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nebula.vpn.core.clash.ActiveConnection
 import app.nebula.vpn.core.windows.SingBoxBinaryVerifier
+import app.nebula.vpn.core.windows.WindowsNetworkGuard
 import app.nebula.vpn.desktop.i18n.DesktopStrings
 import app.nebula.vpn.desktop.state.DesktopAppState
 import app.nebula.vpn.desktop.theme.LocalDesktopSurfaceTokens
 import app.nebula.vpn.desktop.ui.components.NebulaBadge
 import app.nebula.vpn.desktop.ui.components.NebulaCard
 import app.nebula.vpn.desktop.ui.components.NebulaChoiceChip
+import app.nebula.vpn.desktop.ui.components.NebulaSectionTitle
 import app.nebula.vpn.desktop.ui.components.NebulaSegmentedTabs
 import app.nebula.vpn.desktop.ui.components.NebulaTextField
 import kotlinx.coroutines.Dispatchers
@@ -77,12 +81,14 @@ fun ToolsScreen(state: DesktopAppState) {
     val lang = state.currentLanguage
     val tokens = LocalDesktopSurfaceTokens.current
     val connState by state.connectionState.collectAsState()
+    val activeConnections by state.activeConnectionsFlow.collectAsState()
+    val liveLogs by state.logsFlow.collectAsState()
     val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableStateOf(0) }
     var isRunningDoctor by remember { mutableStateOf(false) }
     var doctorReportStatus by remember { mutableStateOf<String?>(null) }
-    val doctorResults = remember { mutableStateListOf<DoctorItem>() }
+    var doctorResults by remember { mutableStateOf<List<DoctorItem>>(emptyList()) }
 
     var connectionFilter by remember { mutableStateOf("") }
     var logSearch by remember { mutableStateOf("") }
@@ -104,7 +110,7 @@ fun ToolsScreen(state: DesktopAppState) {
         NebulaSegmentedTabs(
             tabs = listOf(
                 DesktopStrings.get("doctor_title", lang),
-                "${DesktopStrings.get("connections_title", lang)} (${state.activeConnections.size})",
+                "${DesktopStrings.get("connections_title", lang)} (${activeConnections.size})",
                 DesktopStrings.get("logs_title", lang)
             ),
             selectedIndex = selectedTab,
@@ -117,9 +123,94 @@ fun ToolsScreen(state: DesktopAppState) {
 
         when (selectedTab) {
             // =========================================================
-            // TAB 0: CONNECTION DOCTOR
+            // TAB 0: EMERGENCY NETWORK REPAIR + CONNECTION DOCTOR
             // =========================================================
             0 -> {
+                // Emergency Windows Network Repair Card
+                NebulaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 14.dp,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                    contentPadding = 16.dp
+                ) {
+                    NebulaSectionTitle(
+                        title = DesktopStrings.get("repair_network_title", lang),
+                        subtitle = DesktopStrings.get("repair_network_sub", lang),
+                        icon = Icons.Default.Build,
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        state.runEmergencyNetworkRepair { report ->
+                                            doctorReportStatus = if (report.allSucceeded) {
+                                                DesktopStrings.get("repair_network_ok", lang)
+                                            } else {
+                                                DesktopStrings.get("repair_network_warn", lang)
+                                            }
+                                        }
+                                    },
+                                    enabled = !state.isRepairingNetwork,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) {
+                                    if (state.isRepairingNetwork) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(Modifier.width(7.dp))
+                                        Text(DesktopStrings.get("repair_network_running", lang), fontSize = 12.sp)
+                                    } else {
+                                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(DesktopStrings.get("repair_network_btn", lang), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                if (!state.isRunningAsAdmin) {
+                                    OutlinedButton(
+                                        onClick = { state.openProxySettings() },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(DesktopStrings.get("repair_network_admin_btn", lang), fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    )
+
+                    val report = state.lastRepairReport
+                    if (report != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            report.steps.forEach { step ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (step.ok) Icons.Default.CheckCircle else Icons.Default.Error,
+                                        contentDescription = null,
+                                        tint = if (step.ok) tokens.success else MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "${step.title}: ${step.details}",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Connection Doctor Actions Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -129,9 +220,10 @@ fun ToolsScreen(state: DesktopAppState) {
                         onClick = {
                             isRunningDoctor = true
                             doctorReportStatus = null
-                            doctorResults.clear()
+                            doctorResults = emptyList()
                             scope.launch {
-                                runDoctorDiagnostics(state, doctorResults)
+                                val res = runDoctorDiagnostics(state)
+                                doctorResults = res
                                 isRunningDoctor = false
                             }
                         },
@@ -235,7 +327,7 @@ fun ToolsScreen(state: DesktopAppState) {
                     }
                     Button(
                         onClick = { state.closeAllConnections() },
-                        enabled = state.activeConnections.isNotEmpty(),
+                        enabled = activeConnections.isNotEmpty(),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
@@ -246,7 +338,7 @@ fun ToolsScreen(state: DesktopAppState) {
                     }
                 }
 
-                val filteredConns = state.activeConnections.filter { conn ->
+                val filteredConns = activeConnections.filter { conn ->
                     connectionFilter.isBlank() ||
                         conn.metadata.host.contains(connectionFilter, ignoreCase = true) ||
                         conn.metadata.destinationIP.contains(connectionFilter, ignoreCase = true) ||
@@ -288,7 +380,7 @@ fun ToolsScreen(state: DesktopAppState) {
             }
 
             // =========================================================
-            // TAB 2: CORE LOGS
+            // TAB 2: CORE LOGS (LIVE REACTIVE STREAM)
             // =========================================================
             2 -> {
                 Row(
@@ -303,11 +395,21 @@ fun ToolsScreen(state: DesktopAppState) {
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.weight(1f)
                     )
+                    OutlinedButton(
+                        onClick = { state.controller.clearLogs() },
+                        enabled = liveLogs.isNotEmpty(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(DesktopStrings.get("logs_clear", lang), fontSize = 12.sp)
+                    }
                     Button(
                         onClick = {
-                            val allLogs = state.controller.getRecentLogs().joinToString("\n")
+                            val allLogs = liveLogs.joinToString("\n")
                             Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(allLogs), null)
                         },
+                        enabled = liveLogs.isNotEmpty(),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -320,18 +422,28 @@ fun ToolsScreen(state: DesktopAppState) {
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("ALL" to DesktopStrings.get("filter_all", lang), "INFO" to "INFO", "WARN" to "WARN", "ERROR" to "ERROR")
-                        .forEach { (sev, label) ->
-                            NebulaChoiceChip(
-                                label = label,
-                                isSelected = logSeverity == sev,
-                                onClick = { logSeverity = sev }
-                            )
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("ALL" to DesktopStrings.get("filter_all", lang), "INFO" to "INFO", "WARN" to "WARN", "ERROR" to "ERROR")
+                            .forEach { (sev, label) ->
+                                NebulaChoiceChip(
+                                    label = label,
+                                    isSelected = logSeverity == sev,
+                                    onClick = { logSeverity = sev }
+                                )
+                            }
+                    }
+                    NebulaBadge(
+                        text = "${DesktopStrings.get("logs_live", lang)} • ${liveLogs.size}",
+                        tint = tokens.success
+                    )
                 }
 
-                val logs = state.controller.getRecentLogs().filter { line ->
+                val logs = liveLogs.filter { line ->
                     val matchesSearch = logSearch.isBlank() || line.contains(logSearch, ignoreCase = true)
                     val matchesSev = when (logSeverity) {
                         "ERROR" -> line.contains("error", true) || line.contains("panic", true) || line.contains("fatal", true)
@@ -485,13 +597,12 @@ private fun DoctorItemCard(item: DoctorItem) {
     }
 }
 
-private suspend fun runDoctorDiagnostics(
-    state: DesktopAppState,
-    results: MutableList<DoctorItem>
-) = withContext(Dispatchers.IO) {
+private suspend fun runDoctorDiagnostics(state: DesktopAppState): List<DoctorItem> = withContext(Dispatchers.IO) {
+    val out = mutableListOf<DoctorItem>()
+
     val binFile = state.controller.singBoxBinary
     val binVerified = SingBoxBinaryVerifier.verifySingBox(binFile)
-    results.add(
+    out.add(
         DoctorItem(
             title = "Sing-Box Executable Integrity",
             details = if (binVerified) "Verified SHA-256 (${binFile.absolutePath})" else "Binary missing or hash mismatch (${binFile.absolutePath})",
@@ -499,12 +610,53 @@ private suspend fun runDoctorDiagnostics(
         )
     )
 
-    val wintunFile = File(state.workingDir, "wintun.dll")
-    val wintunOk = wintunFile.exists() && wintunFile.length() > 0
-    results.add(
+    val elevated = WindowsNetworkGuard.isProcessElevated()
+    out.add(
+        DoctorItem(
+            title = "Windows Privileges & TUN Readiness",
+            details = if (elevated) {
+                "Running as Administrator — both System Proxy and Wintun TUN are available"
+            } else {
+                "Standard user — System Proxy ready; Administrator rights required for TUN mode"
+            },
+            isSuccess = elevated || state.connectionMode != "TUN"
+        )
+    )
+
+    val proxyState = state.controller.systemProxy.getCurrentSettings()
+    val stuckLoopback = !state.connectionState.value.isConnected && state.controller.systemProxy.hasPendingRestore()
+    out.add(
+        DoctorItem(
+            title = "Windows System Proxy (WinINET)",
+            details = when {
+                stuckLoopback -> "Check the pending Nebula proxy recovery in Windows settings."
+                proxyState.proxyEnable == 1 -> "Active proxy: ${proxyState.proxyServer}"
+                else -> "Clean (ProxyEnable=0, direct Windows internet)"
+            },
+            isSuccess = !stuckLoopback
+        )
+    )
+
+    val orphanedNrpt = WindowsNetworkGuard.findOrphanedSingBoxNrptKeys()
+    val nrptStuck = !state.connectionState.value.isConnected && orphanedNrpt.isNotEmpty()
+    out.add(
+        DoctorItem(
+            title = "Windows DNS Policy Table (NRPT)",
+            details = if (nrptStuck) {
+                "Matching DNS policies found. Review ownership before modifying them."
+            } else {
+                "Clean (0 orphaned sing-box NRPT DNS rules)"
+            },
+            isSuccess = !nrptStuck
+        )
+    )
+
+    val wintunFile = File(binFile.parentFile, "wintun.dll")
+    val wintunOk = SingBoxBinaryVerifier.verifyWintun(wintunFile)
+    out.add(
         DoctorItem(
             title = "Wintun TUN Driver",
-            details = if (wintunOk) "wintun.dll present (${wintunFile.length()} bytes)" else "wintun.dll missing in ${state.workingDir.absolutePath}",
+            details = if (wintunOk) "wintun.dll present (${wintunFile.length()} bytes)" else "Wintun missing or checksum mismatch",
             isSuccess = wintunOk
         )
     )
@@ -515,7 +667,7 @@ private suspend fun runDoctorDiagnostics(
     } catch (_: Exception) {
         state.connectionState.value.isConnected
     }
-    results.add(
+    out.add(
         DoctorItem(
             title = "Local Inbound Port (127.0.0.1:$port)",
             details = if (portFree) "Port $port is ready for proxy traffic" else "Port $port is busy by another process",
@@ -525,7 +677,7 @@ private suspend fun runDoctorDiagnostics(
 
     val profile = state.selectedProfile.value
     if (profile == null) {
-        results.add(DoctorItem("Remote Server Reachability", "No active proxy profile selected", isSuccess = false))
+        out.add(DoctorItem("Remote Server Reachability", "No active proxy profile selected", isSuccess = false))
     } else {
         var serverOk = false
         var latencyMs = 0L
@@ -538,7 +690,7 @@ private suspend fun runDoctorDiagnostics(
             }
         } catch (_: Exception) {}
 
-        results.add(
+        out.add(
             DoctorItem(
                 title = "Proxy Server Reachability (${profile.server}:${profile.port})",
                 details = if (serverOk) "TCP handshake succeeded in ${latencyMs} ms" else "Server TCP handshake timed out or refused",
@@ -548,51 +700,54 @@ private suspend fun runDoctorDiagnostics(
     }
 
     if (state.connectionState.value.isConnected) {
-        val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port))
+        val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", state.controller.activeProxyPort ?: port))
         var cpOk = false
         var cfMs = 0L
         try {
             val start = System.nanoTime()
-            val conn = URL("http://cp.cloudflare.com/generate_204").openConnection(proxy) as HttpURLConnection
+            val conn = URL("https://cp.cloudflare.com/generate_204").openConnection(proxy) as HttpURLConnection
             conn.connectTimeout = 4000
             conn.readTimeout = 4000
-            if (conn.responseCode == 204) {
+            conn.instanceFollowRedirects = false
+            if (try { conn.responseCode == 204 } finally { conn.disconnect() }) {
                 cfMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
                 cpOk = true
             }
         } catch (_: Exception) {}
 
-        results.add(
+        out.add(
             DoctorItem(
-                title = "Tunnel Data Path (Cloudflare HTTP 204)",
-                details = if (cpOk) "HTTP 204 verified through tunnel in ${cfMs} ms" else "Failed to route HTTP request through local proxy",
+                title = "Tunnel Data Path (Cloudflare HTTPS 204)",
+                details = if (cpOk) "HTTPS 204 verified through tunnel in ${cfMs} ms" else "Failed to route HTTPS request through tunnel",
                 isSuccess = cpOk
             )
         )
     } else {
-        results.add(
+        out.add(
             DoctorItem(
                 title = "Tunnel Data Path",
-                details = "VPN is disconnected — connect first to verify live tunnel HTTP 204.",
+                details = "VPN is disconnected — connect first to verify live tunnel HTTPS 204.",
                 isSuccess = true
             )
         )
     }
+
+    out
 }
 
-private fun buildDoctorReport(state: DesktopAppState, results: List<DoctorItem>): String {
+internal fun buildDoctorReport(state: DesktopAppState, results: List<DoctorItem>): String {
     val sb = StringBuilder()
-    sb.appendLine("=== NEBULA WINDOWS 2.0.0 DIAGNOSTIC REPORT ===")
+    sb.appendLine("=== NEBULA WINDOWS 2.0.3 DIAGNOSTIC REPORT ===")
     sb.appendLine("Time: ${java.time.LocalDateTime.now()}")
-    sb.appendLine("OS: ${System.getProperty("os.name")} (${System.getProperty("os.arch")})")
-    sb.appendLine("Mode: ${state.connectionMode} | Strategy: ${state.autoSelectMode}")
+    sb.appendLine("OS: ${System.getProperty("os.name")} (${System.getProperty("os.arch")}) | Admin: ${state.isRunningAsAdmin}")
+    val mode = if (state.connectionMode == "TUN") "TUN" else "SYSTEM_PROXY"
+    sb.appendLine("Mode: $mode | Strategy: ${state.autoSelectMode}")
     sb.appendLine("State: ${if (state.connectionState.value.isConnected) "Connected" else "Disconnected"}")
     sb.appendLine("\n--- CHECKS ---")
+    // Detailed checks and core logs contain private endpoints. Export only the outcome.
     results.forEach { r ->
-        sb.appendLine("[${if (r.isSuccess) "PASS" else "FAIL"}] ${r.title}: ${r.details}")
+        sb.appendLine("[${if (r.isSuccess) "PASS" else "FAIL"}] ${r.title.substringBefore(" (")}")
     }
-    sb.appendLine("\n--- RECENT LOGS ---")
-    state.controller.getRecentLogs().takeLast(30).forEach { sb.appendLine(it) }
     return sb.toString()
 }
 

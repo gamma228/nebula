@@ -216,11 +216,12 @@ class LatencyRegressionTest {
                 thread(isDaemon = true) {
                     client.use { s ->
                         val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                        val connect = reader.readLine().orEmpty().startsWith("CONNECT ")
                         while (true) {
                             val line = reader.readLine() ?: break
                             if (line.isEmpty()) break
                         }
-                        proxyHitCount.incrementAndGet()
+                        if (connect) proxyHitCount.incrementAndGet()
                         Thread.sleep(110)
                         s.getOutputStream().write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
                         s.getOutputStream().flush()
@@ -259,8 +260,11 @@ class LatencyRegressionTest {
 
             // 2. Probing the ACTIVE node via HTTP_GET while VPN is ON goes through the local proxy inbound
             val activeProfile = sampleProfile(id = "active-node", server = "10.0.2.2", port = wsPort)
-            val throughMs = probe.probe(activeProfile, ProbeMethod.HTTP_GET, 3000L)
-            assertTrue("Through-the-node HTTP_GET must hit local proxy inbound", proxyHitCount.get() >= 1)
+            val start = System.nanoTime()
+            val failure = runCatching { probe.probe(activeProfile, ProbeMethod.HTTP_GET, 3000L) }.exceptionOrNull()
+            val throughMs = (System.nanoTime() - start) / 1_000_000L
+            assertTrue("HTTPS probe must CONNECT through the local proxy", proxyHitCount.get() >= 1)
+            assertTrue("A plaintext 204 cannot confirm tunnel connectivity", failure is LatencyProbeException)
             assertTrue("Expected through-proxy delay >= 85ms, got $throughMs ms", throughMs >= 85L)
         } finally {
             wsServer.close()

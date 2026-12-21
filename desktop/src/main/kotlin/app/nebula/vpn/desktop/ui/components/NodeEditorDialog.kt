@@ -96,10 +96,11 @@ fun NodeEditorDialog(
                         )
                     }
 
-                    OutlinedTextField(
+                    NebulaTextField(
                         value = authSecret,
                         onValueChange = { authSecret = it },
-                        label = { Text("UUID / Password") },
+                        sensitiveFieldLanguage = language,
+                        label = "UUID / Password",
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -121,18 +122,20 @@ fun NodeEditorDialog(
                             singleLine = true
                         )
 
-                        OutlinedTextField(
+                        NebulaTextField(
                             value = realityPubKey,
                             onValueChange = { realityPubKey = it },
-                            label = { Text("Reality Public Key (pbk)") },
+                            sensitiveFieldLanguage = language,
+                            label = "Reality Public Key (pbk)",
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
 
-                        OutlinedTextField(
+                        NebulaTextField(
                             value = realityShortId,
                             onValueChange = { realityShortId = it },
-                            label = { Text("Reality Short ID (sid)") },
+                            sensitiveFieldLanguage = language,
+                            label = "Reality Short ID (sid)",
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
@@ -173,10 +176,11 @@ fun NodeEditorDialog(
                             singleLine = true
                         )
                     } else if (transportType == TransportType.WS || transportType == TransportType.HTTP_UPGRADE) {
-                        OutlinedTextField(
+                        NebulaTextField(
                             value = path,
                             onValueChange = { path = it },
-                            label = { Text("WebSocket / HTTP Path") },
+                            sensitiveFieldLanguage = language,
+                            label = "WebSocket / HTTP Path",
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )

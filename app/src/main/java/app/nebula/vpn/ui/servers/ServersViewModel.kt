@@ -24,6 +24,7 @@ import app.nebula.vpn.data.repository.VpnRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -211,10 +212,13 @@ class ServersViewModel @Inject constructor(
         profilesWithLivePing,
         filterParams
     ) { profiles, filter ->
+        val terms = filter.query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         val filtered = profiles.filter { profile ->
-            val matchesQuery = filter.query.isEmpty() ||
-                    profile.name.contains(filter.query, ignoreCase = true) ||
-                    profile.server.contains(filter.query, ignoreCase = true)
+            val matchesQuery = terms.all { term ->
+                profile.name.contains(term, ignoreCase = true) ||
+                    profile.server.contains(term, ignoreCase = true) ||
+                    profile.protocol.name.contains(term, ignoreCase = true)
+            }
             val matchesProto = filter.protocol == null || profile.protocol.name.equals(filter.protocol, ignoreCase = true)
             val matchesFav = !filter.favOnly || profile.isFavorite
             matchesQuery && matchesProto && matchesFav
@@ -229,7 +233,7 @@ class ServersViewModel @Inject constructor(
         } else {
             filtered
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun pingAllProfiles() {
         if (demoModeManager.isDemoMode.value) {

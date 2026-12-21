@@ -33,6 +33,23 @@ class SubscriptionLadderAndMockServerTest {
         server!!.start()
     }
 
+    @Test
+    fun subscriptionAndInspectionUseTheSameHttpsPolicy() = runBlocking {
+        val link = "http://example.org/private"
+        val fetched = SubscriptionFetcher.fetch(link)
+        val inspected = app.nebula.vpn.core.parser.SubscriptionInspector.inspect(link, "Test")
+        assertTrue(fetched is Result.Error && fetched.exception is SecurityException)
+        assertTrue(inspected is Result.Error && inspected.exception is SecurityException)
+        server!!.createContext("/inspect") { exchange ->
+            exchange.responseHeaders.add("X-Device-ID", "private-identifier")
+            exchange.sendResponseHeaders(200, 0)
+            exchange.close()
+        }
+        val report = app.nebula.vpn.core.parser.SubscriptionInspector
+            .inspect("http://127.0.0.1:$serverPort/inspect", "Test").getOrThrow()
+        assertFalse(report.formatReport().contains("private-identifier"))
+    }
+
     @After
     fun tearDown() {
         server?.stop(0)

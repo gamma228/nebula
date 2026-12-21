@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Nebula \u00b7 Portable theme v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "mode",
+    "primary",
+    "accent",
+    "scenery",
+    "button"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "mode": {
+      "enum": [
+        "SYSTEM",
+        "DARK",
+        "LIGHT",
+        "AMOLED"
+      ]
+    },
+    "primary": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "accent": {
+      "$ref": "#/properties/primary"
+    },
+    "scenery": {
+      "enum": [
+        "FLOW",
+        "GRADIENT",
+        "GLOW",
+        "MESH",
+        "SILK",
+        "SPACE",
+        "SAKURA",
+        "SNOW",
+        "MATRIX",
+        "PLAIN"
+      ]
+    },
+    "button": {
+      "enum": [
+        "CLASSIC_ORB",
+        "ROUND_BUTTON",
+        "SQUIRCLE",
+        "PILL_TOGGLE",
+        "MINIMAL_SWITCH"
+      ]
+    },
+    "connected": {
+      "$ref": "#/properties/primary"
+    },
+    "status": {
+      "$ref": "#/properties/primary"
+    },
+    "systemColor": {
+      "type": "boolean"
+    },
+    "screen": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "TIMER",
+          "STATUS",
+          "TELEMETRY_HEADER",
+          "FOLDERS",
+          "SELECTORS"
+        ]
+      },
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "dim": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.95
+    },
+    "blur": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 25
+    },
+    "direction": {
+      "enum": [
+        "AURORA_GLASS",
+        "CLEAN_MONO",
+        "SOFT_MATERIAL"
+      ]
+    }
+  }
+}

@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="interface_daynight"><item>День</item><item>Ніч</item></string-array>
+    <string name="interface_schedule">Розклад</string>
+    <string name="interface_same">Оберіть різний час</string>
+    <string name="interface_home">Головний екран</string>
+    <string name="interface_density">Щільність списку серверів</string>
+    <string-array name="interface_density_modes"><item>Компактна</item><item>Середня</item><item>Стандартна</item><item>Велика</item></string-array>
+    <string name="interface_icons">Іконка застосунку</string>
+    <string-array name="interface_icon_names"><item>Nebula</item><item>Кармін</item><item>Фіолет</item><item>Моно</item><item>Стелс</item><item>Нотатки</item></string-array>
+    <string name="interface_blur">Спрощене розмиття</string>
+    <string name="interface_cache">Кеш оформлення</string>
+    <string name="interface_clear">Очистити тимчасові файли</string>
+    <string name="interface_reset">Скинути оформлення</string>
+    <string name="interface_confirm">Скинути тему, розклад і кнопку? Збережені теми, іконка застосунку та налаштування VPN залишаться.</string>
+</resources>

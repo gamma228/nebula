@@ -8,27 +8,24 @@ import java.net.URI
 import java.net.URL
 import java.nio.charset.StandardCharsets
 
-/**
- * Security guardrails for HTTP subscription fetching:
- * 1. Enforces strictly `http` or `https` schemes (blocks `file://`, `ftp://`, `jar:` confusion).
- * 2. Prevents SSRF via cross-origin HTTP 3xx redirects to loopback, link-local (cloud metadata
- *    169.254.169.254), unspecified, FakeIP, TUN, or RFC1918 private LAN addresses.
- * 3. Enforces a hard decompressed byte cap (default 16 MiB) to defeat GZIP / response bombs.
- */
+/** Transport policy shared by subscription import, refresh and diagnostics. */
 object HttpFetchGuard {
 
     const val DEFAULT_MAX_RESPONSE_BYTES: Int = 16 * 1024 * 1024 // 16 MiB
 
     fun validateInitialUrl(urlStr: String): URL {
-        val uri = URI(urlStr)
-        val scheme = uri.scheme?.lowercase()
-            ?: throw SecurityException("Missing URL scheme")
-        if (scheme != "http" && scheme != "https") {
-            throw SecurityException("Disallowed URL scheme: $scheme")
+        val uri = try {
+            URI(urlStr)
+        } catch (_: java.net.URISyntaxException) {
+            // URI syntax errors can include the entire subscription token.
+            throw IllegalArgumentException("Invalid subscription address")
         }
-        val host = uri.host
-        if (host.isNullOrBlank()) {
-            throw IllegalArgumentException("Missing URL host")
+        val local = uri.host == "127.0.0.1" && uri.scheme.equals("http", true)
+        if (!local && !uri.scheme.equals("https", true)) {
+            throw SecurityException("HTTPS is required for subscriptions")
+        }
+        if (uri.host.isNullOrBlank() || uri.rawUserInfo != null || uri.port == 0 || uri.port > 65535) {
+            throw IllegalArgumentException("Invalid subscription address")
         }
         return uri.toURL()
     }
@@ -45,13 +42,9 @@ object HttpFetchGuard {
             throw SecurityException("Blocked redirect to local host: $targetHost")
         }
 
-        val resolved = runCatching { InetAddress.getAllByName(targetHost) }.getOrNull()
-        if (resolved != null) {
-            for (addr in resolved) {
-                if (isPrivateOrSpecialRedirectIp(addr)) {
-                    throw SecurityException("Blocked SSRF redirect to non-public address")
-                }
-            }
+        val resolved = InetAddress.getAllByName(targetHost)
+        if (resolved.isEmpty() || resolved.any(::isPrivateOrSpecialRedirectIp)) {
+            throw SecurityException("Subscription redirect must use a public address")
         }
         return target
     }

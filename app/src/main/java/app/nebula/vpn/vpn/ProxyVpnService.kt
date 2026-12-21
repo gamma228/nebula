@@ -46,6 +46,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import android.os.SystemClock
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -110,16 +114,11 @@ class ProxyVpnService : VpnService(), TunProvider {
     private var stateCollectorJob: Job? = null
     private var statsCollectorJob: Job? = null
     private var trafficTickerJob: Job? = null
-    private var lastUidRxBytes: Long = -1L
-    private var lastUidTxBytes: Long = -1L
-    private var lastTrafficSampleTimeMs: Long = 0L
-    private var accumulatedRxBytes: Long = 0L
-    private var accumulatedTxBytes: Long = 0L
+    private val screenOnFlow = MutableStateFlow(true)
+    private val powerSaveFlow = MutableStateFlow(false)
     private var probeJob: Job? = null
     private var screenReceiver: BroadcastReceiver? = null
     @Volatile private var isScreenInteractive: Boolean = true
-    @Volatile private var cachedPowerProfile: PowerProfile = PowerProfile.BALANCED
-    @Volatile private var cachedShowSpeed: Boolean = true
 
     override fun onCreate() {
         super.onCreate()
@@ -153,23 +152,15 @@ class ProxyVpnService : VpnService(), TunProvider {
             }
         }
 
-        serviceScope.launch {
-            settingsRepository.powerProfile.collect { id ->
-                cachedPowerProfile = PowerProfile.fromId(id)
-            }
-        }
-        serviceScope.launch {
-            settingsRepository.showSpeedInNotification.collect { show ->
-                cachedShowSpeed = show
-            }
-        }
+        screenOnFlow.value = isScreenInteractive
+        powerSaveFlow.value = powerManager?.isPowerSaveMode == true
         serviceScope.launch {
             kotlinx.coroutines.flow.combine(
                 routingRepository.allRules,
                 settingsRepository.routingMode,
                 settingsRepository.targetPackages
             ) { rules, mode, pkgs -> Triple(rules.hashCode(), mode, pkgs.hashCode()) }
-                .collect {
+                .distinctUntilChanged().collectLatest {
                     if (isRunning && tunInterface != null && vpnRepository.connectionState.value is ConnectionState.Connected) {
                         kotlinx.coroutines.delay(350L)
                         val gen = latestGeneration.incrementAndGet()
@@ -181,10 +172,14 @@ class ProxyVpnService : VpnService(), TunProvider {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {
+                    PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                        powerSaveFlow.value = powerManager?.isPowerSaveMode == true
+                    }
                     Intent.ACTION_SCREEN_ON -> {
                         isScreenInteractive = true
                         onScreenStateChanged(true)
@@ -211,24 +206,7 @@ class ProxyVpnService : VpnService(), TunProvider {
 
     private fun onScreenStateChanged(screenOn: Boolean) {
         proxyCore.setScreenInteractive(screenOn)
-        if (!screenOn) {
-            // Screen is OFF: cancel ticker immediately and freeze notification speed updates to let CPU sleep
-            trafficTickerJob?.cancel()
-            trafficTickerJob = null
-            val name = currentProfileName
-            if (name != null && vpnRepository.connectionState.value is ConnectionState.Connected) {
-                updateForegroundNotification(
-                    title = getString(R.string.notif_title_connected, name),
-                    content = getString(R.string.notif_content_protected),
-                    tone = NotifTone.CONNECTED
-                )
-            }
-        } else {
-            // Screen is ON: restart ticker immediately so fresh speeds appear without lag
-            if (vpnRepository.connectionState.value is ConnectionState.Connected) {
-                startTrafficTicker()
-            }
-        }
+        screenOnFlow.value = screenOn
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -377,9 +355,7 @@ class ProxyVpnService : VpnService(), TunProvider {
             launchConnectivityProbe(validatedProfile.name, startT, gen, built.localMixedPort)
 
             attachCoreStateCollector(gen)
-            if (isScreenInteractive) {
-                startTrafficTicker()
-            }
+            startTrafficTicker()
         } catch (e: CancellationException) {
             android.util.Log.i("ProxyVpnService", "handleStartCommand gen=$gen cancelled")
             stopVpnTunnelInternal(emitDisconnected = false, stopServiceAtEnd = false)
@@ -954,10 +930,9 @@ class ProxyVpnService : VpnService(), TunProvider {
     private fun probeProxyConnectivity(proxyPort: Int = 2080): Boolean {
         val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", proxyPort))
         val testUrls = listOf(
-            "http://cp.cloudflare.com/generate_204",
-            "http://connectivitycheck.gstatic.com/generate_204",
-            "http://1.1.1.1/generate_204",
-            "http://www.google.com/generate_204"
+            "https://cp.cloudflare.com/generate_204",
+            "https://connectivitycheck.gstatic.com/generate_204",
+            "https://www.google.com/generate_204"
         )
         for (urlStr in testUrls) {
             try {
@@ -970,7 +945,7 @@ class ProxyVpnService : VpnService(), TunProvider {
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android; Mobile; Nebula-VPN)")
                 try {
                     val code = conn.responseCode
-                    if (code in 200..399) return true
+                    if (code == 204) return true
                 } finally {
                     conn.disconnect()
                 }
@@ -990,92 +965,64 @@ class ProxyVpnService : VpnService(), TunProvider {
 
     private fun startTrafficTicker() {
         trafficTickerJob?.cancel()
-        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val interactive = powerManager?.isInteractive ?: isScreenInteractive
-        if (!interactive) return // Screen locked: zero background tickers
-
-        lastUidRxBytes = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid())
-        lastUidTxBytes = android.net.TrafficStats.getUidTxBytes(android.os.Process.myUid())
-        lastTrafficSampleTimeMs = System.currentTimeMillis()
-        accumulatedRxBytes = 0L
-        accumulatedTxBytes = 0L
-
-        trafficTickerJob = serviceScope.launch(Dispatchers.IO) {
-            var lastNotifUpdateTime = 0L
-
-            while (isActive) {
-                val profileEnum = cachedPowerProfile
-                val showSpeed = cachedShowSpeed
-                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-                val isCurrentInteractive = pm?.isInteractive ?: isScreenInteractive
-
-                if (!isCurrentInteractive) {
-                    // Screen locked: exit ticker loop cleanly to conserve 100% CPU
-                    break
-                }
-
-                kotlinx.coroutines.delay(profileEnum.interactiveIntervalMs)
-                if (!isActive) break
-
-                val now = System.currentTimeMillis()
-                val deltaSec = ((now - lastTrafficSampleTimeMs).coerceAtLeast(500L)) / 1000.0
-                lastTrafficSampleTimeMs = now
-
-                val currentUidRx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid())
-                val currentUidTx = android.net.TrafficStats.getUidTxBytes(android.os.Process.myUid())
-
-                var deltaRx = 0L
-                var deltaTx = 0L
-
-                if (lastUidRxBytes >= 0 && currentUidRx >= lastUidRxBytes) {
-                    deltaRx = currentUidRx - lastUidRxBytes
-                }
-                if (lastUidTxBytes >= 0 && currentUidTx >= lastUidTxBytes) {
-                    deltaTx = currentUidTx - lastUidTxBytes
-                }
-
-                lastUidRxBytes = currentUidRx
-                lastUidTxBytes = currentUidTx
-
-                accumulatedRxBytes += deltaRx
-                accumulatedTxBytes += deltaTx
-
-                val rxSpeedBps = if (deltaSec > 0) (deltaRx / deltaSec).toLong() else 0L
-                val txSpeedBps = if (deltaSec > 0) (deltaTx / deltaSec).toLong() else 0L
-
-                val coreStats = proxyCore.stats.value
-                val finalRxSpeed = maxOf(rxSpeedBps, coreStats.downloadSpeedBps)
-                val finalTxSpeed = maxOf(txSpeedBps, coreStats.uploadSpeedBps)
-                val finalTotalRx = maxOf(accumulatedRxBytes, coreStats.totalDownloadBytes)
-                val finalTotalTx = maxOf(accumulatedTxBytes, coreStats.totalUploadBytes)
-
-                val stats = TrafficStats(
-                    uploadSpeedBps = if (isCurrentInteractive) finalTxSpeed else 0L,
-                    downloadSpeedBps = if (isCurrentInteractive) finalRxSpeed else 0L,
-                    totalUploadBytes = finalTotalTx,
-                    totalDownloadBytes = finalTotalRx,
-                    memoryUsageBytes = coreStats.memoryUsageBytes,
-                    activeConnections = coreStats.activeConnections
-                )
-
-                vpnRepository.updateStats(stats)
-
-                // Update notification ONLY when screen is interactive AND user enabled speed in notification.
-                // When screen is off, zero notification IPC occurs. Throttled to >= 2500ms to eliminate Binder storms.
-                if (isCurrentInteractive && showSpeed && currentProfileName != null && vpnRepository.connectionState.value is ConnectionState.Connected) {
-                    val minInterval = maxOf(2500L, profileEnum.interactiveIntervalMs)
-                    if (now - lastNotifUpdateTime >= minInterval) {
-                        lastNotifUpdateTime = now
-                        val name = currentProfileName ?: ""
-                        val notifTitle = getString(R.string.notif_title_connected, name)
-                        val notifContent = "↓ ${formatSpeed(finalRxSpeed)}   ↑ ${formatSpeed(finalTxSpeed)}"
-                        val tone = if ((vpnRepository.connectionState.value as? ConnectionState.Connected)?.isDegraded == true) {
-                            NotifTone.DEGRADED
-                        } else {
-                            NotifTone.CONNECTED
-                        }
-                        updateForegroundNotification(notifTitle, notifContent, tone)
+        val uid = android.os.Process.myUid()
+        fun rx() = android.net.TrafficStats.getUidRxBytes(uid)
+        fun tx() = android.net.TrafficStats.getUidTxBytes(uid)
+        val meter = SessionMeter(SystemClock.elapsedRealtime(), rx(), tx())
+        trafficTickerJob = serviceScope.launch {
+            var lastNotification: String? = null
+            var lastNotifiedAt = 0L
+            kotlinx.coroutines.flow.combine(
+                screenOnFlow, TrafficDemand.visible, settingsRepository.showSpeedInNotification,
+                settingsRepository.powerProfile, powerSaveFlow
+            ) { screen, visible, speed, profile, saver ->
+                TrafficSampling(screen, visible, speed, PowerProfile.fromId(profile), saver)
+            }.distinctUntilChanged().collectLatest { policy ->
+                if ((!policy.interactive || !policy.showSpeed) && lastNotification != null) {
+                    val connected = vpnRepository.connectionState.value as? ConnectionState.Connected
+                    if (connected != null) {
+                        updateForegroundNotification(
+                            getString(R.string.notif_title_connected, connected.profileName),
+                            getString(R.string.notif_content_protected),
+                            if (connected.isDegraded) NotifTone.DEGRADED else NotifTone.CONNECTED
+                        )
                     }
+                    lastNotification = null
+                }
+                if (policy.interval(0) == null) {
+                    vpnRepository.updateStats(vpnRepository.trafficStats.value.copy(downloadSpeedBps = 0, uploadSpeedBps = 0))
+                    return@collectLatest
+                }
+                var idle = 0
+                var resumed = true
+                while (isActive) {
+                    val now = SystemClock.elapsedRealtime()
+                    val sample = meter.sample(now, rx(), tx(), resumed)
+                    val core = proxyCore.stats.value
+                    val stats = sample.copy(
+                        totalDownloadBytes = maxOf(sample.totalDownloadBytes, core.totalDownloadBytes),
+                        totalUploadBytes = maxOf(sample.totalUploadBytes, core.totalUploadBytes),
+                        memoryUsageBytes = core.memoryUsageBytes, activeConnections = core.activeConnections
+                    )
+                    if (!isActive) break
+                    vpnRepository.updateStats(stats)
+                    if (!resumed) {
+                        idle = if (stats.downloadSpeedBps == 0L && stats.uploadSpeedBps == 0L) idle + 1 else 0
+                        val connected = vpnRepository.connectionState.value as? ConnectionState.Connected
+                        if (policy.showSpeed && connected != null && now - lastNotifiedAt >= 3000L) {
+                            val title = getString(R.string.notif_title_connected, connected.profileName)
+                            val text = "↓ ${formatSpeed(stats.downloadSpeedBps)}   ↑ ${formatSpeed(stats.uploadSpeedBps)}"
+                            val tone = if (connected.isDegraded) NotifTone.DEGRADED else NotifTone.CONNECTED
+                            val key = "$title|$text|$tone"
+                            if (key != lastNotification) {
+                                updateForegroundNotification(title, text, tone)
+                                lastNotification = key
+                                lastNotifiedAt = now
+                            }
+                        }
+                    }
+                    resumed = false
+                    kotlinx.coroutines.delay(policy.interval(idle) ?: break)
                 }
             }
         }

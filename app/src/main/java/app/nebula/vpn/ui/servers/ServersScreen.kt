@@ -153,6 +153,13 @@ fun ServersScreen(
     var multiSelectMode by remember { mutableStateOf(false) }
     var selectedPaneSubFilter by remember { mutableStateOf<String?>(null) } // null = all
 
+    val filtering = searchQuery.isNotBlank() || selectedProtocol != null || favoriteOnly
+    val clearFilters = {
+        viewModel.onSearchQueryChanged("")
+        viewModel.setProtocolFilter(null)
+        if (favoriteOnly) viewModel.toggleFavoriteFilter()
+        selectedPaneSubFilter = null
+    }
     val expandedSubs = remember { mutableStateMapOf<String, Boolean>() }
 
     // File import launcher (reads up to 2 MB UTF-8 off the main thread)
@@ -468,7 +475,7 @@ fun ServersScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NebulaIconButton(
                                 icon = if (isPingingAll) Icons.Default.Close else Icons.Default.Speed,
-                                contentDescription = stringResource(R.string.ping_testing),
+                                contentDescription = stringResource(if (isPingingAll) R.string.phone_stop_ping else R.string.phone_ping_all),
                                 tint = if (isPingingAll) colors.statusWarning else colors.primary,
                                 onClick = {
                                     if (isPingingAll) viewModel.cancelPing()
@@ -477,7 +484,7 @@ fun ServersScreen(
                             )
                             NebulaIconButton(
                                 icon = Icons.AutoMirrored.Filled.Sort,
-                                contentDescription = stringResource(R.string.servers_sort_label),
+                                contentDescription = stringResource(if (sortByPing) R.string.phone_sort_reset else R.string.phone_sort_ping),
                                 tint = if (sortByPing) colors.primary else colors.textMuted,
                                 onClick = { viewModel.toggleSortByPing() }
                             )
@@ -505,7 +512,8 @@ fun ServersScreen(
                     }
 
                     Text(
-                        text = stringResource(R.string.servers_subtitle, allProfiles.size, subscriptions.size),
+                        text = if (filtering) stringResource(R.string.phone_matches, filteredProfiles.size, allProfiles.size)
+                            else stringResource(R.string.servers_subtitle, allProfiles.size, subscriptions.size),
                         style = typography.bodySmall,
                         color = colors.textSecondary,
                         maxLines = 2,
@@ -716,6 +724,8 @@ fun ServersScreen(
                                 isLoadingSkeleton = (isDemoMode && demoScenario == DemoScenario.LOADING) ||
                                     (isImporting && allProfiles.isEmpty()),
                                 allProfilesEmpty = allProfiles.isEmpty(),
+                                onClear = clearFilters,
+                                queryKey = Triple(searchQuery, selectedProtocol, favoriteOnly),
                                 subscriptions = emptyList(),
                                 filteredProfiles = rightList,
                                 standaloneProfiles = rightList,
@@ -761,15 +771,19 @@ fun ServersScreen(
                     Spacer(modifier = Modifier.height(spacing.xs))
 
                     Box(modifier = Modifier.weight(1f)) {
-                        val standalone = filteredProfiles.filter { p ->
-                            p.subscriptionId == null || subscriptions.none { s -> s.id == p.subscriptionId }
+                        val standalone = remember(filteredProfiles, subTitlesById, filtering, sortByPing) {
+                            if (filtering || sortByPing) filteredProfiles else filteredProfiles.filter {
+                                it.subscriptionId !in subTitlesById
+                            }
                         }
                         ServerListContentArea(
                             isDemoError = isDemoMode && demoScenario == DemoScenario.ERROR,
                             isLoadingSkeleton = (isDemoMode && demoScenario == DemoScenario.LOADING) ||
                                 (isImporting && allProfiles.isEmpty()),
                             allProfilesEmpty = allProfiles.isEmpty(),
-                            subscriptions = subscriptions,
+                                onClear = clearFilters,
+                                queryKey = Triple(searchQuery, selectedProtocol, favoriteOnly),
+                            subscriptions = if (filtering || sortByPing) emptyList() else subscriptions,
                             filteredProfiles = filteredProfiles,
                             standaloneProfiles = standalone,
                             subTitlesById = subTitlesById,
@@ -822,13 +836,13 @@ private fun ServerSearchAndFilters(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            placeholder = { Text(stringResource(R.string.servers_search_placeholder), color = colors.textMuted) },
+            placeholder = { Text(stringResource(R.string.phone_search), maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.textMuted) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textMuted) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     NebulaIconButton(
                         icon = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.common_cancel),
+                        contentDescription = stringResource(R.string.phone_clear),
                         onClick = { onSearchChange("") }
                     )
                 }
@@ -838,6 +852,9 @@ private fun ServerSearchAndFilters(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.primary,
                 unfocusedBorderColor = colors.borderSubtle,
+                focusedContainerColor = colors.surface,
+                unfocusedContainerColor = colors.surface,
+                cursorColor = colors.primary,
                 focusedTextColor = colors.textPrimary,
                 unfocusedTextColor = colors.textPrimary
             ),
@@ -885,6 +902,8 @@ private fun ServerListContentArea(
     isDemoError: Boolean,
     isLoadingSkeleton: Boolean,
     allProfilesEmpty: Boolean,
+    onClear: () -> Unit,
+    queryKey: Triple<String, String?, Boolean>,
     subscriptions: List<SubscriptionEntity>,
     filteredProfiles: List<ProxyProfile>,
     standaloneProfiles: List<ProxyProfile>,
@@ -935,7 +954,16 @@ private fun ServerListContentArea(
             }
         }
 
-        allProfilesEmpty || filteredProfiles.isEmpty() -> {
+        !allProfilesEmpty && filteredProfiles.isEmpty() -> {
+            NebulaEmptyState(
+                title = stringResource(R.string.phone_no_matches),
+                description = stringResource(R.string.phone_no_matches_hint),
+                buttonText = stringResource(R.string.phone_reset),
+                onButtonClick = onClear,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        allProfilesEmpty -> {
             NebulaEmptyState(
                 title = stringResource(R.string.servers_empty_title),
                 description = stringResource(R.string.servers_empty_desc),
@@ -946,15 +974,21 @@ private fun ServerListContentArea(
         }
 
         else -> {
+            val groups = remember(filteredProfiles, subscriptions) {
+                if (subscriptions.isEmpty()) emptyMap() else filteredProfiles.groupBy { it.subscriptionId }
+            }
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(queryKey) { listState.scrollToItem(0) }
             LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 contentPadding = PaddingValues(bottom = 84.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 subscriptions.forEach { sub ->
-                    val groupProfiles = filteredProfiles.filter { it.subscriptionId == sub.id }
+                    val groupProfiles = groups[sub.id].orEmpty()
                     if (groupProfiles.isNotEmpty() || subscriptions.size == 1) {
-                        val isExpanded = expandedSubs.getOrPut(sub.id) { true }
+                        val isExpanded = expandedSubs[sub.id] ?: true
                         item(key = "sub_${sub.id}") {
                             SubscriptionHeaderCard(
                                 subscription = sub,

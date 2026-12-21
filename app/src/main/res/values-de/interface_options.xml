@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="interface_daynight"><item>Tag</item><item>Nacht</item></string-array>
+    <string name="interface_schedule">Zeitplan</string>
+    <string name="interface_same">Unterschiedliche Zeiten wählen</string>
+    <string name="interface_home">Startbildschirm</string>
+    <string name="interface_density">Serverlisten-Dichte</string>
+    <string-array name="interface_density_modes"><item>Kompakt</item><item>Mittel</item><item>Standard</item><item>Groß</item></string-array>
+    <string name="interface_icons">App-Symbol</string>
+    <string-array name="interface_icon_names"><item>Nebula</item><item>Karmesin</item><item>Violett</item><item>Mono</item><item>Tarnung</item><item>Notizen</item></string-array>
+    <string name="interface_blur">Vereinfachter Blur</string>
+    <string name="interface_cache">Design-Cache</string>
+    <string name="interface_clear">Temporäre Dateien löschen</string>
+    <string name="interface_reset">Design zurücksetzen</string>
+    <string name="interface_confirm">Thema, Zeitplan und Taste zurücksetzen? Gespeicherte Designs, App-Symbol und VPN-Einstellungen bleiben erhalten.</string>
+</resources>

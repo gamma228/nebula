@@ -1,6 +1,7 @@
 package app.nebula.vpn.desktop.tray
 
 import androidx.compose.runtime.Composable
+import app.nebula.vpn.core.windows.ProtectionState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -122,13 +123,16 @@ fun ApplicationScope.DesktopTray(
 ) {
     val trayState = rememberTrayState()
     val connState by state.connectionState.collectAsState()
+    val protection by state.controller.protectionState.collectAsState()
+    val locked = protection != ProtectionState.OFF && connState is ConnectionState.Failed
     val selectedProfile by state.selectedProfile.collectAsState()
     val profiles by state.profiles.collectAsState()
     val lang = state.currentLanguage
 
     val iconImage = remember(connState) { renderShieldTrayIcon(connState) }
 
-    val statusText = when (connState) {
+    val statusText = if (protection == ProtectionState.ERROR) DesktopStrings.get("status_failed", lang)
+        else if (locked) DesktopStrings.get("guard_blocked", lang) else when (connState) {
         is ConnectionState.Connected -> DesktopStrings.get("status_connected", lang)
         is ConnectionState.Connecting -> DesktopStrings.get("status_connecting", lang)
         is ConnectionState.Disconnecting -> DesktopStrings.get("status_disconnecting", lang)
@@ -162,6 +166,10 @@ fun ApplicationScope.DesktopTray(
                 },
                 onClick = { state.toggleConnect() }
             )
+            if (locked) Item(
+                text = DesktopStrings.get("guard_restore", lang),
+                onClick = { state.disconnect() }
+            )
             Separator()
 
             // Quick server switch items (up to 8, sanitized so Win32 never shows "□□□□")
@@ -189,18 +197,19 @@ fun ApplicationScope.DesktopTray(
             Item(
                 text = "${DesktopStrings.get("tray_mode", lang)}: $modeLabel",
                 onClick = {
-                    state.connectionMode = if (state.connectionMode == "TUN") "SYSTEM_PROXY" else "TUN"
-                    state.persistSettings(reloadTunnel = true)
+                    state.selectConnectionMode(if (state.connectionMode == "TUN") "SYSTEM_PROXY" else "TUN")
                 }
             )
 
             // Localized Auto-Select Strategy cycler
-            val strategyLabel = when (state.autoSelectMode) {
+            val pinned = state.killSwitchEnabled && state.connectionMode == "TUN"
+            val strategyLabel = when (if (pinned) AutoSelectMode.SINGLE else state.autoSelectMode) {
                 AutoSelectMode.SINGLE -> DesktopStrings.get("strategy_single", lang)
                 AutoSelectMode.URL_TEST -> DesktopStrings.get("strategy_auto", lang)
                 AutoSelectMode.FALLBACK -> DesktopStrings.get("strategy_failover", lang)
             }
             Item(
+                enabled = !pinned,
                 text = "${DesktopStrings.get("tray_strategy", lang)}: $strategyLabel",
                 onClick = {
                     state.autoSelectMode = when (state.autoSelectMode) {
@@ -245,6 +254,11 @@ fun ApplicationScope.DesktopTray(
             Item(
                 text = if (isVisible) DesktopStrings.get("tray_hide", lang) else DesktopStrings.get("tray_show", lang),
                 onClick = onToggleWindow
+            )
+
+            Item(
+                text = DesktopStrings.get("repair_network_btn", lang),
+                onClick = { state.runEmergencyNetworkRepair() }
             )
 
             Separator()

@@ -1,19 +1,24 @@
 package app.nebula.vpn.desktop
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
+import app.nebula.vpn.core.model.ThemeMode
 import app.nebula.vpn.desktop.hotkey.GlobalHotkeyManager
 import app.nebula.vpn.desktop.state.DesktopAppState
+import app.nebula.vpn.desktop.theme.buildColorScheme
 import app.nebula.vpn.desktop.tray.DesktopTray
 import app.nebula.vpn.desktop.ui.DesktopApp
+import app.nebula.vpn.desktop.ui.WindowsWindowStyling
 import app.nebula.vpn.desktop.ui.components.MiniModeWidget
 import kotlinx.coroutines.runBlocking
 import java.awt.Dimension
@@ -37,7 +42,6 @@ fun main(args: Array<String>) {
     } catch (_: Exception) {}
 
     val isMinimizedStartup = args.contains("--minimized")
-    val appState = DesktopAppState()
 
     // 1. Single Instance Guard
     var restoreWindowTrigger: (() -> Unit)? = null
@@ -46,22 +50,37 @@ fun main(args: Array<String>) {
     }
 
     if (!singleInstanceGuard.acquireOrSignal()) {
+        if (args.contentEquals(arrayOf("--repair-network"))) exitProcess(1)
         println("Nebula is already running. Signaled existing instance to restore window.")
         exitProcess(0)
     }
 
-    // 2. Register JVM shutdown hook for crash/exit safety
+    // Recovery must only run in the instance holding the file lock.
+    if (args.contentEquals(arrayOf("--repair-network"))) {
+        val ok = try {
+            val proxy = app.nebula.vpn.core.windows.WindowsSystemProxy()
+            val restored = proxy.disableProxy()
+            app.nebula.vpn.core.windows.WindowsNetworkGuard.flushDnsCache() && restored
+        } finally {
+            singleInstanceGuard.release()
+        }
+        exitProcess(if (ok) 0 else 1)
+    }
+    val appState = DesktopAppState()
     Runtime.getRuntime().addShutdownHook(Thread({
-        singleInstanceGuard.release()
-        runBlocking {
-            appState.controller.stop()
+        try {
+            appState.dispose()
+            runBlocking { appState.controller.stop() }
+        } finally {
+            singleInstanceGuard.release()
         }
     }, "Nebula-ShutdownHook"))
 
     // 3. Check for deep link argument
     val supportedSchemes = listOf(
         "vless://", "vmess://", "trojan://", "ss://",
-        "hysteria2://", "hy2://", "tuic://", "wireguard://", "wg://", "socks5://", "socks://"
+        "hysteria2://", "hy2://", "tuic://", "wireguard://", "wg://", "socks5://", "socks://",
+        "happ://", "v2rayng://", "clash://", "sub://"
     )
     val deepLinkArg = args.firstOrNull { arg ->
         supportedSchemes.any { arg.startsWith(it, ignoreCase = true) }
@@ -72,8 +91,21 @@ fun main(args: Array<String>) {
 
     application {
         var isVisible by remember { mutableStateOf(!isMinimizedStartup) }
-        val mainWindowState = remember { WindowState(width = 1100.dp, height = 720.dp) }
-        val miniWindowState = remember { WindowState(width = 340.dp, height = 186.dp) }
+        val mainWindowState = remember { WindowState(width = 1140.dp, height = 740.dp) }
+        val miniWindowState = remember { WindowState(width = 348.dp, height = 192.dp) }
+
+        val systemDark = isSystemInDarkTheme()
+        val effectiveThemeMode = if (appState.currentThemeMode == ThemeMode.SYSTEM) {
+            if (systemDark) ThemeMode.DARK else ThemeMode.LIGHT
+        } else {
+            appState.currentThemeMode
+        }
+        val activeColors = remember(effectiveThemeMode, appState.currentThemePreset, appState.customAccentHex) {
+            buildColorScheme(effectiveThemeMode, appState.currentThemePreset, appState.customAccentHex)
+        }
+        val windowIcon = remember(activeColors.primary, activeColors.secondary) {
+            BitmapPainter(WindowsWindowStyling.renderNebulaWindowIcon(activeColors.primary, activeColors.secondary))
+        }
 
         restoreWindowTrigger = {
             isVisible = true
@@ -127,7 +159,6 @@ fun main(args: Array<String>) {
                 runBlocking {
                     appState.controller.stop()
                 }
-                singleInstanceGuard.release()
                 exitApplication()
             }
         )
@@ -142,15 +173,24 @@ fun main(args: Array<String>) {
                         } else {
                             hotkeyManager.stop()
                             runBlocking { appState.controller.stop() }
-                            singleInstanceGuard.release()
                             exitApplication()
                         }
                     },
                     state = miniWindowState,
                     title = "Nebula Mini",
+                    icon = windowIcon,
                     resizable = false,
                     alwaysOnTop = true
                 ) {
+                    LaunchedEffect(effectiveThemeMode, activeColors) {
+                        WindowsWindowStyling.applyWindowTheme(
+                            window = window,
+                            isDark = effectiveThemeMode != ThemeMode.LIGHT,
+                            captionColor = activeColors.background,
+                            textColor = activeColors.onBackground,
+                            borderColor = activeColors.primary
+                        )
+                    }
                     MiniModeWidget(
                         state = appState,
                         onExpand = { appState.isMiniMode = false }
@@ -164,15 +204,24 @@ fun main(args: Array<String>) {
                         } else {
                             hotkeyManager.stop()
                             runBlocking { appState.controller.stop() }
-                            singleInstanceGuard.release()
                             exitApplication()
                         }
                     },
                     state = mainWindowState,
-                    title = "Nebula VPN 2.0.0",
+                    title = "Nebula VPN 2.0.3",
+                    icon = windowIcon,
                     alwaysOnTop = appState.isAlwaysOnTop
                 ) {
-                    window.minimumSize = Dimension(920, 620)
+                    window.minimumSize = Dimension(940, 640)
+                    LaunchedEffect(effectiveThemeMode, activeColors) {
+                        WindowsWindowStyling.applyWindowTheme(
+                            window = window,
+                            isDark = effectiveThemeMode != ThemeMode.LIGHT,
+                            captionColor = activeColors.surface,
+                            textColor = activeColors.onSurface,
+                            borderColor = activeColors.outline
+                        )
+                    }
                     DesktopApp(appState)
                 }
             }

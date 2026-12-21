@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="interface_daynight"><item>День</item><item>Ночь</item></string-array>
+    <string name="interface_schedule">По расписанию</string>
+    <string name="interface_same">Выберите разное время</string>
+    <string name="interface_home">Главный экран</string>
+    <string name="interface_density">Плотность списка серверов</string>
+    <string-array name="interface_density_modes"><item>Компактный</item><item>Средний</item><item>Стандартный</item><item>Крупный</item></string-array>
+    <string name="interface_icons">Иконка приложения</string>
+    <string-array name="interface_icon_names"><item>Nebula</item><item>Рубин</item><item>Аметист</item><item>Моно</item><item>Стелс</item><item>Заметки</item></string-array>
+    <string name="interface_blur">Упрощённое размытие</string>
+    <string name="interface_cache">Кэш оформления</string>
+    <string name="interface_clear">Очистить временные файлы</string>
+    <string name="interface_reset">Сбросить оформление</string>
+    <string name="interface_confirm">Вернуть исходную тему, расписание и кнопку? Сохранённые работы, иконка приложения и настройки VPN останутся.</string>
+</resources>

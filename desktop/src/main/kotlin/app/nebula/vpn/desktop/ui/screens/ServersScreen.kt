@@ -460,7 +460,7 @@ fun ServersScreen(state: DesktopAppState) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     NebulaBadge(
-                                        text = "${manualProfiles.size} ${DesktopStrings.get("group_nodes_count", lang)}",
+                                        text = manualProfiles.size.toString(),
                                         tint = MaterialTheme.colorScheme.secondary
                                     )
                                 }
@@ -577,6 +577,7 @@ fun ServersScreen(state: DesktopAppState) {
                     )
                     NebulaTextField(
                         value = urlInput,
+                        sensitiveFieldLanguage = lang,
                         onValueChange = { urlInput = it },
                         label = DesktopStrings.get("group_url_label", lang),
                         modifier = Modifier.fillMaxWidth()
@@ -628,6 +629,7 @@ fun ServersScreen(state: DesktopAppState) {
                     )
                     NebulaTextField(
                         value = groupUrlInput,
+                        sensitiveFieldLanguage = lang,
                         onValueChange = { groupUrlInput = it },
                         label = DesktopStrings.get("group_url_label", lang),
                         placeholder = "https://... (optional)",
@@ -687,6 +689,7 @@ fun ServersScreen(state: DesktopAppState) {
                     )
                     NebulaTextField(
                         value = importText,
+                        sensitiveFieldLanguage = lang,
                         onValueChange = {
                             importText = it
                             importError = null
@@ -845,7 +848,7 @@ private fun SubscriptionGroupHeaderCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             NebulaBadge(
-                                text = "$nodeCount ${DesktopStrings.get("group_nodes_count", lang)}",
+                                text = nodeCount.toString(),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }

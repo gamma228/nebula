@@ -108,7 +108,8 @@ fun NebulaTheme(
     val isAmoled = config.mode == ThemeMode.AMOLED ||
         (config.mode == ThemeMode.SYSTEM && isDark && config.presetId == "monochrome")
 
-    val presetRef = ThemeRepository.getPresetById(config.presetId)
+    val presetRef = if (config.presetId.startsWith("saved_") || config.presetId.startsWith("import_"))
+        config else ThemeRepository.getPresetById(config.presetId)
 
     // Direction-aware surface defaults for Light / Dark / AMOLED
     val (bgHex, surfaceHex, surfaceElevatedHex, surfaceHighHex) = remember(
@@ -147,7 +148,7 @@ fun NebulaTheme(
                 DesignDirection.SOFT_MATERIAL -> listOf("#F7F5FA", "#FFFFFF", "#EDE9F5", "#E2DCF0")
             }
         }
-        val finalBg = config.backgroundOverrideHex.ifBlank { defBg }
+        val finalBg = if (isAmoled) "#000000" else config.backgroundOverrideHex.ifBlank { defBg }
         val finalSurf = config.surfaceOverrideHex.ifBlank { defSurf }
         listOf(finalBg, finalSurf, defElev, defHigh)
     }
@@ -321,7 +322,7 @@ fun NebulaTheme(
         statusErrorContainer = statusError.copy(alpha = if (isDark) 0.18f else 0.12f),
         connDisconnected = textMuted,
         connConnecting = if (config.direction == DesignDirection.CLEAN_MONO) textPrimary else accent,
-        connConnected = statusOk,
+        connConnected = config.connectedButtonHex?.let { parseColor(it, primary) } ?: primary,
         connDegraded = statusWarning,
         connError = statusError,
         chartDownload = chartDownload,
@@ -449,6 +450,8 @@ fun NebulaTheme(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Do NOT force-disable animations on Samsung/Android PowerSaveMode when the user explicitly keeps
+    // motionMode=FULL and liteUiMode=false; respect explicit liteUiMode, reduceMotion, and system Remove Animations.
     val motion = createNebulaMotion(
         durationMultiplier = config.motionDurationMultiplier,
         reduceMotion = config.reduceMotion || config.liteUiMode,

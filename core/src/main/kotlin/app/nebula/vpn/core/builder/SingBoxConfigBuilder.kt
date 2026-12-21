@@ -207,6 +207,7 @@ object SingBoxConfigBuilder {
         outboundsOut: MutableList<JsonObject>
     ) {
         val useAutoGroup = config.autoSelectMode != AutoSelectMode.SINGLE && validPool.size >= 2
+        val domainResolver = if (config.isTunEnabled && config.autoDetectInterface) "dns-direct-google" else "dns-local"
 
         if (useAutoGroup) {
             val nodeTags = mutableListOf<String>()
@@ -214,9 +215,9 @@ object SingBoxConfigBuilder {
                 val tag = "node-$index"
                 nodeTags.add(tag)
                 if (profile.protocol == ProtocolType.WIREGUARD) {
-                    endpointsOut.add(buildWireGuardEndpoint(profile, tag))
+                    endpointsOut.add(buildWireGuardEndpoint(profile, tag, domainResolver))
                 } else {
-                    outboundsOut.add(buildOutboundForProfile(profile, tag, config.tlsFragmentEnabled))
+                    outboundsOut.add(buildOutboundForProfile(profile, tag, config.tlsFragmentEnabled, domainResolver))
                 }
             }
 
@@ -259,9 +260,9 @@ object SingBoxConfigBuilder {
             })
         } else if (activeP != null) {
             if (activeP.protocol == ProtocolType.WIREGUARD) {
-                endpointsOut.add(buildWireGuardEndpoint(activeP, "proxy"))
+                endpointsOut.add(buildWireGuardEndpoint(activeP, "proxy", domainResolver))
             } else {
-                outboundsOut.add(buildOutboundForProfile(activeP, "proxy", config.tlsFragmentEnabled))
+                outboundsOut.add(buildOutboundForProfile(activeP, "proxy", config.tlsFragmentEnabled, domainResolver))
             }
             outboundsOut.add(buildJsonObject {
                 put("type", "selector")
@@ -361,7 +362,7 @@ object SingBoxConfigBuilder {
                 put("type", "local")
                 put("tag", "dns-local")
             })
-            if (config.fakeDnsEnabled) {
+            if (config.fakeDnsEnabled && config.isTunEnabled) {
                 add(buildJsonObject {
                     put("type", "fakeip")
                     put("tag", "dns-fakeip")
@@ -383,16 +384,7 @@ object SingBoxConfigBuilder {
                 }
                 put("server", "dns-local")
             })
-            add(buildJsonObject {
-                putJsonArray("domain_suffix") {
-                    add(JsonPrimitive("ru"))
-                    add(JsonPrimitive("su"))
-                    add(JsonPrimitive("xn--p1ai"))
-                }
-                put("server", "dns-local")
-            })
-
-            val reservedDirectSuffixes = setOf("ru", "su", "xn--p1ai")
+            // Public suffixes use the tunnel unless the user explicitly chose DIRECT.
             val directExactDomains = config.customRules
                 .filter { it.isEnabled && it.action == RuleAction.DIRECT && it.type == RuleType.DOMAIN }
                 .map { it.value.trim().lowercase() }
@@ -409,7 +401,7 @@ object SingBoxConfigBuilder {
             val directDomainSuffixes = config.customRules
                 .filter { it.isEnabled && it.action == RuleAction.DIRECT && it.type == RuleType.DOMAIN_SUFFIX }
                 .map { it.value.trim().lowercase().removePrefix(".") }
-                .filter { it.isNotEmpty() && it !in reservedDirectSuffixes }
+                .filter { it.isNotEmpty() }
                 .distinct()
             if (directDomainSuffixes.isNotEmpty()) {
                 add(buildJsonObject {
@@ -431,19 +423,19 @@ object SingBoxConfigBuilder {
                 put("server", "dns-remote-doh")
             })
 
-            if (config.fakeDnsEnabled) {
+            if (config.fakeDnsEnabled && config.isTunEnabled) {
                 add(buildJsonObject {
                     putJsonArray("inbound") {
-                        if (config.isTunEnabled) add(JsonPrimitive("tun-in"))
-                        if (config.localPortMixedInbound != null || !config.isTunEnabled) {
-                            add(JsonPrimitive("mixed-in"))
-                        }
+                        add(JsonPrimitive("tun-in"))
                     }
                     put("server", "dns-fakeip")
                 })
             }
         }
 
+        val custom = config.remoteDnsUrl.isNotBlank() &&
+            config.remoteDnsUrl != "https://1.1.1.1/dns-query" && !config.remoteDnsUrl.startsWith("http://")
+        put("final", if (custom) "dns-remote-custom" else "dns-remote-doh")
         put("strategy", if (isIpv6Active) "prefer_ipv4" else "ipv4_only")
     }
 
@@ -451,7 +443,7 @@ object SingBoxConfigBuilder {
         if (config.autoDetectInterface) {
             put("auto_detect_interface", true)
         }
-        put("default_domain_resolver", "dns-local")
+        put("default_domain_resolver", if (config.isTunEnabled && config.autoDetectInterface) "dns-direct-google" else "dns-local")
         put("final", finalTarget)
 
         val referencedRuleSets = config.customRules
@@ -661,14 +653,10 @@ object SingBoxConfigBuilder {
     ): JsonObject = buildJsonObject {
         put("enabled", true)
         val sni = tls.serverName.ifEmpty { defaultServerName }
-        val sniIsIp = isIpAddress(sni)
-        if (sni.isNotEmpty() && !sniIsIp) {
-            put("server_name", sni)
-        }
-        val isSniSpoofedOnIp = isIpAddress(defaultServerName) && sni.isNotEmpty() && !sniIsIp
-        if (tls.realityPublicKey.isEmpty() && (tls.insecure || sniIsIp || isSniSpoofedOnIp)) {
-            put("insecure", true)
-        }
+        // A numeric endpoint is not consent to skip certificate verification.
+        // Preserve the name for verification even when the dial address is pinned.
+        if (sni.isNotEmpty()) put("server_name", sni)
+        if (tls.realityPublicKey.isEmpty() && tls.insecure) put("insecure", true)
         val alpnToUse = when {
             tls.alpn.isNotEmpty() -> tls.alpn
             transportType == TransportType.WS || transportType == TransportType.HTTP_UPGRADE -> listOf("http/1.1")
@@ -773,7 +761,11 @@ object SingBoxConfigBuilder {
         }
     }
 
-    private fun buildWireGuardEndpoint(profile: ProxyProfile, tag: String): JsonObject = buildJsonObject {
+    private fun buildWireGuardEndpoint(
+        profile: ProxyProfile,
+        tag: String,
+        domainResolver: String = "dns-local"
+    ): JsonObject = buildJsonObject {
         put("type", "wireguard")
         put("tag", tag)
         val addresses = profile.wireGuard.localAddresses.ifEmpty { listOf("10.0.0.2/32") }
@@ -785,7 +777,7 @@ object SingBoxConfigBuilder {
             put("mtu", profile.wireGuard.mtu)
         }
         if (!isIpAddress(profile.server)) {
-            put("domain_resolver", "dns-local")
+            put("domain_resolver", domainResolver)
         }
         putJsonArray("peers") {
             add(buildJsonObject {
@@ -811,10 +803,11 @@ object SingBoxConfigBuilder {
     private fun buildOutboundForProfile(
         profile: ProxyProfile,
         tag: String,
-        tlsFragmentEnabled: Boolean
+        tlsFragmentEnabled: Boolean,
+        domainResolver: String = "dns-local"
     ): JsonObject = buildJsonObject {
         if (!isIpAddress(profile.server)) {
-            put("domain_resolver", "dns-local")
+            put("domain_resolver", domainResolver)
         }
         when (profile.protocol) {
             ProtocolType.SHADOWSOCKS -> {

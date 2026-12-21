@@ -1,5 +1,6 @@
 package app.nebula.vpn.ui.routing
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -121,6 +123,7 @@ fun RoutingScreen(
     val selectedRuleIds by viewModel.selectedRuleIds.collectAsState()
     val shadowedRuleIds by viewModel.shadowedRuleIds.collectAsState()
     val traceResult by viewModel.domainTraceResult.collectAsState()
+    val selectedPackageCount by viewModel.selectedPackageCount.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -172,9 +175,17 @@ fun RoutingScreen(
     if (showMassImportDialog) {
         MassPackageImportDialog(
             onDismiss = { showMassImportDialog = false },
-            onImport = { rawText ->
-                viewModel.applyMassPackageList(rawText)
+            onImport = { rawText, replaceExisting ->
                 showMassImportDialog = false
+                scope.launch {
+                    val res = viewModel.applyMassPackageList(rawText, replaceExisting)
+                    val msg = when {
+                        res.importedCount == 0 -> context.getString(R.string.app_import_empty_toast)
+                        res.switchedToBypass -> context.getString(R.string.app_import_result_switched_toast, res.importedCount)
+                        else -> context.getString(R.string.app_import_result_toast, res.importedCount, res.totalSelectedCount)
+                    }
+                    snackbarHostState.showSnackbar(msg)
+                }
             }
         )
     }
@@ -253,6 +264,7 @@ fun RoutingScreen(
                                     routingMode = routingMode,
                                     onSetMode = { viewModel.setRoutingMode(it) },
                                     apps = filteredApps,
+                                    selectedCount = selectedPackageCount,
                                     isLoadingApps = isLoadingApps,
                                     searchQuery = searchQuery,
                                     onSearchChange = { viewModel.onSearchFilterChanged(it) },
@@ -263,6 +275,15 @@ fun RoutingScreen(
                                     onClearAll = { viewModel.clearAllApps() },
                                     onInvert = { viewModel.invertAppsSelection() },
                                     onOpenMassImport = { showMassImportDialog = true },
+                                    onExportList = {
+                                        scope.launch {
+                                            val text = viewModel.getExportedPackagesText()
+                                            val count = if (text.isBlank()) 0 else text.lines().size
+                                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cb.setPrimaryClip(ClipData.newPlainText("Nebula Packages", text))
+                                            snackbarHostState.showSnackbar(context.getString(R.string.app_export_copied, count))
+                                        }
+                                    },
                                     onLoadIcon = { viewModel.loadAppIconLazy(it) }
                                 )
                             } else {
@@ -374,6 +395,7 @@ fun RoutingScreen(
                                 routingMode = routingMode,
                                 onSetMode = { viewModel.setRoutingMode(it) },
                                 apps = filteredApps,
+                                selectedCount = selectedPackageCount,
                                 isLoadingApps = isLoadingApps,
                                 searchQuery = searchQuery,
                                 onSearchChange = { viewModel.onSearchFilterChanged(it) },
@@ -384,6 +406,15 @@ fun RoutingScreen(
                                 onClearAll = { viewModel.clearAllApps() },
                                 onInvert = { viewModel.invertAppsSelection() },
                                 onOpenMassImport = { showMassImportDialog = true },
+                                onExportList = {
+                                    scope.launch {
+                                        val text = viewModel.getExportedPackagesText()
+                                        val count = if (text.isBlank()) 0 else text.lines().size
+                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cb.setPrimaryClip(ClipData.newPlainText("Nebula Packages", text))
+                                        snackbarHostState.showSnackbar(context.getString(R.string.app_export_copied, count))
+                                    }
+                                },
                                 onLoadIcon = { viewModel.loadAppIconLazy(it) }
                             )
                             2 -> LazyColumn(
@@ -731,6 +762,7 @@ private fun AppsTabContent(
     routingMode: AppRoutingMode,
     onSetMode: (AppRoutingMode) -> Unit,
     apps: List<AppInfoItem>,
+    selectedCount: Int,
     isLoadingApps: Boolean,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
@@ -741,6 +773,7 @@ private fun AppsTabContent(
     onClearAll: () -> Unit,
     onInvert: () -> Unit,
     onOpenMassImport: () -> Unit,
+    onExportList: () -> Unit,
     onLoadIcon: suspend (String) -> android.graphics.drawable.Drawable?
 ) {
     val colors = NebulaTheme.colors
@@ -749,95 +782,119 @@ private fun AppsTabContent(
     val typography = NebulaTheme.typography
     val motion = NebulaTheme.motion
 
+    val modeOrder = listOf(
+        AppRoutingMode.GLOBAL,
+        AppRoutingMode.BYPASS_APPS,
+        AppRoutingMode.FORWARD_APPS
+    )
+
     Column(modifier = Modifier.fillMaxSize()) {
-        // Routing Mode Selector Chips (readable FlowRow)
-        FlowRow(
+        // Compact single-row mode switcher
+        NebulaSegmentedTabs(
+            tabs = listOf(
+                stringResource(R.string.app_mode_global),
+                stringResource(R.string.app_mode_bypass),
+                stringResource(R.string.app_mode_forward)
+            ),
+            selectedIndex = modeOrder.indexOf(routingMode).coerceAtLeast(0),
+            onTabSelected = { onSetMode(modeOrder[it]) }
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Search + prominent Import / Copy action buttons (never buried in scroll)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(spacing.xs),
-            modifier = Modifier.fillMaxWidth()
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf(
-                AppRoutingMode.GLOBAL to R.string.app_mode_global,
-                AppRoutingMode.BYPASS_APPS to R.string.app_mode_bypass,
-                AppRoutingMode.FORWARD_APPS to R.string.app_mode_forward
-            ).forEach { (mode, titleRes) ->
-                NebulaFilterChip(
-                    text = stringResource(titleRes),
-                    isSelected = routingMode == mode,
-                    onClick = { onSetMode(mode) }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = {
+                    Text(
+                        stringResource(R.string.routing_apps_search_hint),
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textMuted) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        NebulaIconButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.common_cancel),
+                            onClick = { onSearchChange("") }
+                        )
+                    }
+                },
+                singleLine = true,
+                shape = shapes.md,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.primary,
+                    unfocusedBorderColor = colors.borderSubtle,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary
+                ),
+                modifier = Modifier.weight(1f)
+            )
+
+            NebulaIconButton(
+                icon = Icons.Default.ContentPaste,
+                contentDescription = stringResource(R.string.app_mass_import),
+                tint = colors.primary,
+                onClick = onOpenMassImport
+            )
+
+            if (selectedCount > 0) {
+                NebulaIconButton(
+                    icon = Icons.Default.ContentCopy,
+                    contentDescription = stringResource(R.string.app_export_list),
+                    tint = colors.textSecondary,
+                    onClick = onExportList
                 )
             }
         }
 
-        val modeDesc = when (routingMode) {
-            AppRoutingMode.GLOBAL -> stringResource(R.string.app_mode_global_desc)
-            AppRoutingMode.BYPASS_APPS -> stringResource(R.string.app_mode_bypass_desc)
-            AppRoutingMode.FORWARD_APPS -> stringResource(R.string.app_mode_forward_desc)
-        }
-        Text(
-            text = modeDesc,
-            style = typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(vertical = 4.dp)
-        )
+        Spacer(modifier = Modifier.height(6.dp))
 
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchChange,
-            placeholder = { Text(stringResource(R.string.routing_apps_search_hint), color = colors.textMuted) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textMuted) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    NebulaIconButton(
-                        icon = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.common_cancel),
-                        onClick = { onSearchChange("") }
-                    )
-                }
-            },
-            singleLine = true,
-            shape = shapes.md,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.primary,
-                unfocusedBorderColor = colors.borderSubtle,
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(spacing.xs))
-
+        // Localized filter & batch action bar with Import chip first
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(AppFilterType.entries, key = { "af_${it.name}" }) { filter ->
+            item(key = "apps_mass_import") {
                 NebulaFilterChip(
-                    text = filter.name,
+                    text = stringResource(R.string.app_mass_import),
+                    isSelected = true,
+                    onClick = onOpenMassImport
+                )
+            }
+            items(AppFilterType.entries, key = { "af_${it.name}" }) { filter ->
+                val label = when (filter) {
+                    AppFilterType.ALL -> stringResource(R.string.app_filter_all)
+                    AppFilterType.SELECTED -> stringResource(R.string.app_filter_selected, selectedCount)
+                    AppFilterType.UNSELECTED -> stringResource(R.string.app_filter_unselected)
+                }
+                NebulaFilterChip(
+                    text = label,
                     isSelected = selectedFilter == filter,
                     onClick = { onFilterChange(filter) }
                 )
             }
-            item(key = "apps_mass_import") {
-                NebulaFilterChip(
-                    text = stringResource(R.string.app_mass_import),
-                    isSelected = false,
-                    onClick = onOpenMassImport
-                )
-            }
             item(key = "apps_sel_all") {
-                NebulaFilterChip(text = "Select All", isSelected = false, onClick = onSelectAll)
+                NebulaFilterChip(text = stringResource(R.string.app_select_all), isSelected = false, onClick = onSelectAll)
             }
             item(key = "apps_clear") {
-                NebulaFilterChip(text = "Clear", isSelected = false, onClick = onClearAll)
+                NebulaFilterChip(text = stringResource(R.string.app_clear_all), isSelected = false, onClick = onClearAll)
             }
             item(key = "apps_invert") {
-                NebulaFilterChip(text = "Invert", isSelected = false, onClick = onInvert)
+                NebulaFilterChip(text = stringResource(R.string.app_invert_selection), isSelected = false, onClick = onInvert)
             }
         }
 
-        Spacer(modifier = Modifier.height(spacing.xs))
+        Spacer(modifier = Modifier.height(6.dp))
 
         when {
             isLoadingApps -> {
@@ -1300,34 +1357,94 @@ private fun RuleEditorSheet(
 @Composable
 private fun MassPackageImportDialog(
     onDismiss: () -> Unit,
-    onImport: (String) -> Unit
+    onImport: (String, Boolean) -> Unit
 ) {
     val colors = NebulaTheme.colors
     val shapes = NebulaTheme.shapes
+    val spacing = NebulaTheme.spacing
+    val typography = NebulaTheme.typography
+    val context = LocalContext.current
+
     var rawText by remember { mutableStateOf("") }
+    var replaceMode by remember { mutableStateOf(false) }
+    val parsedPreview = remember(rawText) {
+        app.nebula.vpn.core.parser.PackageNameParser.parseWithPatterns(rawText)
+    }
+
+    // Resolve strings in the outer localized CompositionLocal before entering Dialog's Window
+    val titleText = stringResource(R.string.app_mass_import)
+    val confirmText = stringResource(R.string.common_save)
+    val cancelText = stringResource(R.string.common_cancel)
+    val hintText = stringResource(R.string.app_import_hint)
+    val addLabel = stringResource(R.string.app_import_mode_add)
+    val replaceLabel = stringResource(R.string.app_import_mode_replace)
+    val pasteLabel = stringResource(R.string.common_paste)
+    val detectedText = stringResource(R.string.app_import_detected, parsedPreview.totalEntries)
 
     NebulaContentDialog(
-        title = stringResource(R.string.app_mass_import),
-        confirmText = stringResource(R.string.common_save),
-        cancelText = stringResource(R.string.common_cancel),
-        confirmEnabled = rawText.isNotBlank(),
-        onConfirm = { onImport(rawText) },
+        title = titleText,
+        confirmText = confirmText,
+        cancelText = cancelText,
+        confirmEnabled = parsedPreview.totalEntries > 0,
+        onConfirm = { onImport(rawText, replaceMode) },
         onDismiss = onDismiss
     ) {
-        OutlinedTextField(
-            value = rawText,
-            onValueChange = { rawText = it },
-            placeholder = { Text("com.whatsapp, com.instagram.android", color = colors.textMuted) },
-            minLines = 3,
-            maxLines = 6,
-            shape = shapes.md,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.primary,
-                unfocusedBorderColor = colors.borderSubtle,
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            Text(
+                text = hintText,
+                style = typography.bodySmall,
+                color = colors.textSecondary
+            )
+
+            NebulaSegmentedTabs(
+                tabs = listOf(addLabel, replaceLabel),
+                selectedIndex = if (replaceMode) 1 else 0,
+                onTabSelected = { replaceMode = it == 1 }
+            )
+
+            OutlinedTextField(
+                value = rawText,
+                onValueChange = { rawText = it },
+                placeholder = {
+                    Text(
+                        "ru.yandex.*\nru.sberbankmobile\ncom.vkontakte.android",
+                        color = colors.textMuted
+                    )
+                },
+                minLines = 4,
+                maxLines = 7,
+                shape = shapes.md,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.primary,
+                    unfocusedBorderColor = colors.borderSubtle,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = detectedText,
+                    style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (parsedPreview.totalEntries > 0) colors.primary else colors.textMuted
+                )
+
+                NebulaSecondaryButton(
+                    text = pasteLabel,
+                    leadingIcon = Icons.Default.ContentPaste,
+                    onClick = {
+                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cb.primaryClip?.getItemAt(0)?.text?.toString()?.let { clip ->
+                            rawText = if (rawText.isBlank()) clip else "$rawText\n$clip"
+                        }
+                    }
+                )
+            }
+        }
     }
 }
