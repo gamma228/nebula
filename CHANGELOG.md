@@ -1,9 +1,48 @@
 # Nebula Changelog
 
-All notable changes to the Nebula Android & Windows Proxy / VPN client are documented in this file.
+Все заметные изменения в кроссплатформенном прокси- и VPN-клиенте **Nebula** (Android и Windows) фиксируются в этом файле.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Формат основан на [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.0.4] - 2026-12-21
+
+### Добавлено и улучшено (Android)
+- **Живой движок анимаций (Live Motion Engine, 60/120 FPS):**
+  - Исправлено принудительное отключение анимаций на **Samsung (One UI / Android 16–17)** из-за системного режима адаптивного энергосбережения (`PowerManager.isPowerSaveMode`) и ложного сброса `LocalWindowInfo.isWindowFocused`.
+  - Переработаны все 9 процедурных фонов (`PolarisSky`): **Потоки** с летящими светящимися частицами, **Шёлк**, **Меш** со звёздной пылью, **Градиент** с восходящими боке-огнями, **Сияние** с расходящимися кольцами, **Космос** с параллаксом и метеорами, **3D-лепестки Сакуры**, **Снег** и **Матрица**, плюс двойная световая волна при подключении.
+  - Оживлена орбитальная кнопка (`OrbitControl`): реальное движение спутников со шлейфами по наклонным эллипсам, мерцание звёзд, плавное дыхание в `Idle`, встречные дуги при подключении и верхний стеклянный блик.
+- **Студия «Кнопки и стикеры» (`ButtonStudio` / `ButtonFace`):**
+  - Добавлено настоящее **3D-вращение кристалла (`Face.CRYSTAL`)** вокруг оси Y с сортировкой 4 граней по глубине, динамическим освещением, 3D-орбитой спереди/сзади и 20 восходящими искрами.
+  - Проработаны встроенные стили (**Классика**, **Стекло**, **Минимализм**, **Аура**, **Монолит**), механические пресеты (**Тумблер**, **Рычаг**) и персонажи (**Кот**, **Робот**).
+  - Поддержка кастомных кнопок из **PNG / WEBP / GIF / Lottie / TGS** и ZIP-паков Telegram с 3 независимыми слотами (`Выкл`, `Подкл.`, `Вкл`).
+- **Хаб «Оформление и темы» (`ThemeHub`) и вкладка «Интерфейс»:**
+  - Применение встроенных тем в **1 тап** с сохранением всех родных свойств пресета (без затирания через `ThemeExchange`) + отдельная кнопка редактирования в Конструкторе.
+  - Интерактивный **split-сравнитель «День / Ночь»** с прямым перетягиванием пальцем и центральным бегунком.
+  - Аппаратное декодирование GIF-обоев (`ImageDecoder` + `AnimatedImageDrawable` на Android 9+), фикс краша `getScaledFrameAtTime` на Android 8.0 (API 26) и полный перевод чтения `SharedPreferences`/`File` с главного потока на `Dispatchers.IO`.
+- **Раздельное туннелирование (Приложения) и импорт списков обхода:**
+  - Компактная верхняя панель вкладки «Приложения» (однострочный переключатель режима, поиск с кнопками **Импорт** и **Копировать список**).
+  - Умный парсер `PackageNameParser`: поддержка форматов **v2rayNG, Hiddify, FlClash, NekoBox, JSON, YAML**, префиксов `package:`/`app:` и **масок** (`ru.yandex.*`, `ru.yande*`, `ru.tinkoff.`).
+  - Режимы **Добавить / Заменить**, кнопка **Вставить из буфера**, живой счётчик распознанных записей, загрузка всех установленных пользовательских пакетов и автопереключение в режим **Обход приложений** при импорте.
+- **Локализация и сборка:**
+  - Полный паритет переводов на 5 языках (`en`, `ru`, `uk`, `zh-CN`, `de`) для всех XML-файлов (`strings`, `phone`, `button_studio`, `designer`, `interface_options`), подтверждённый расширенным `StringsParityTest`.
+  - Усилены правила R8 / ProGuard (`proguard-rules.pro`) для Lottie и сериализуемых моделей Studio/Theme.
+
+### Проверка
+- Юнит-тесты: `:core` **109**, `:desktop` **27**, `:app` **138** (`0` failures), `:app:lintDebug` **0 errors**, подписанные Release APK (`v2/v3`) проверены вживую на Android 15 Emulator (`nebula_api35`).
+
+---
+
+## [2.0.1 – 2.0.3] - 2026-12-18 — 2026-12-20
+
+### Исправлено и усилено (Windows Desktop & Core)
+- **Сетевая безопасность Windows (`WindowsNetworkGuard` + нативный `guard.cpp`):**
+  - Устранена причина потери интернета в Windows после аварийного закрытия клиента: внедрён нативный сторожевой механизм отката системного прокси WinINET, маршрутов TUN и DNS.
+  - Добавлен автономный скрипт восстановления интернета [`packaging/windows/Repair-Internet.bat`](packaging/windows/Repair-Internet.bat) и подробный отчёт аудита [`docs/DESKTOP_AUDIT_AND_FIX_REPORT.md`](docs/DESKTOP_AUDIT_AND_FIX_REPORT.md).
+- **Улучшения транспорта и подписок:**
+  - Улучшен `SubscriptionTransport` / `SubscriptionFetcher` и `TrafficSampling` на Android.
+  - Выпущены обновлённые сборки Windows (`Nebula-Setup-2.0.3.exe`, `Nebula-Portable-2.0.3.zip`).
 
 ---
 
@@ -12,35 +51,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Добавлено
 - **Полный редизайн Android-приложения (Material 3) и Theme Engine V2**:
   - Три фирменных визуальных направления: **Aurora Glass** (по умолчанию), **Clean Mono** и **Soft Material**, плюс 15+ встроенных пресетов.
-  - Версионируемая модель `ThemeConfig` v2 (`kotlinx.serialization`) с экспортом и импортом `.nebulatheme` (опциональное встраивание сжатых обоев, проверка схемы и размера, предпросмотр перед применением).
-  - Выбор цвета через HSV/HEX, генерация тональных палитр, избранные/недавние цвета, пипетка по обоям и автоматический **WCAG AA Contrast Guard** (4.5:1 для текста / 3.0:1 для элементов управления).
-  - Настройка кнопки подключения, порядка/размера/видимости модулей главного экрана и вкладок навигации, встроенные вариативные шрифты (`Inter`, `JetBrains Mono` SIL OFL-1.1) + импорт локальных `.ttf`/`.otf`, управление анимациями, Lite-режим, 10-секундный откат рискованных настроек и сброс при цикле сбоев запуска.
-  - Анимированный SplashScreen (Android 12+), Edge-to-Edge, Predictive Back, `NavigationRail` и двухпанельный режим для планшетов, **виджет на рабочий стол** (`NebulaVpnWidgetProvider`) и обновлённая **плитка быстрых настроек** (`VpnTileService`).
+  - Версионируемая модель `ThemeConfig` v2 (`kotlinx.serialization`) с экспортом и импортом `.nebulatheme`, выбором цвета HSV/HEX, автоматическим **WCAG AA Contrast Guard** (4.5:1 / 3.0:1), вариативными шрифтами (`Inter`, `JetBrains Mono` SIL OFL-1.1) + импорт `.ttf`/`.otf`, 10-секундным откатом рискованных настроек и защитой от циклов сбоя.
+  - Анимированный SplashScreen (Android 12+), Edge-to-Edge, Predictive Back, `NavigationRail`, виджет на рабочий стол (`NebulaVpnWidgetProvider`) и плитка быстрых настроек (`VpnTileService`).
 - **Редизайн Windows Desktop v2.0.0 и группы подписок**:
-  - Актуализирована версия установщиков до `2.0.0` (`Nebula-Setup-2.0.0.exe`, `Nebula-Portable-2.0.0.zip`, `Nebula-2.0.0.msi`, `Nebula-2.0.0.exe`).
   - Обновлены **Dark**, **AMOLED** и **Light** темы с проверкой контраста WCAG AA, 4-вкладочным разделом настроек и исправлением скроллбаров.
-  - Добавлены сворачиваемые **группы подписок** (группировка по подпискам, обновление подписки, пинг группы, редактирование названия/URL, удаление группы, миграция старых серверов и парсинг ссылок `happ://` / `v2rayng://` / `clash://` / `sub://`).
-  - Добавлен двухколоночный главный экран с проверкой Exit IP и HTTP 204, таймер сессии, автовыбор быстрейшего узла, **плавающий Mini-Mode HUD**, **глобальные горячие клавиши** (`Ctrl+Shift+V`, `Ctrl+Shift+N`), **раздача по LAN** с DPAPI-шифрованием пароля и зашифрованные бэкапы `.nebulabackup`.
+  - Сворачиваемые **группы подписок** (обновление, пинг, редактирование, удаление, миграция старых серверов и парсинг `happ://` / `v2rayng://` / `clash://` / `sub://`).
+  - Двухколоночный главный экран, проверка Exit IP / HTTP 204, **Mini-Mode HUD**, глобальные горячие клавиши (`Ctrl+Shift+V`, `Ctrl+Shift+N`), раздача по LAN с DPAPI-шифрованием и бэкапы `.nebulabackup`.
 - **Ядро (`sing-box` v1.14.4) и протоколы**:
-  - Добавлены **WireGuard** (`endpoints` sing-box v1.14), **SOCKS5**, **HTTP/HTTPS**, обфускация **Hysteria 2 Salamander** и лимиты скорости во всех модулях (`:core`, `:app`, `:desktop`).
-  - Добавлены **Auto-Select** (`Single`, `URL-Test`, `Fallback`), TLS-фрагментация, пресеты **GeoSite/GeoIP** (`SagerNet/sing-geosite` / `sing-geoip`) и инспектор **активных подключений** через защищённый Bearer-токеном `ClashApiClient`.
-  - Неразрушающая миграция базы Room v2 → v3 (`DatabaseBackupHelper`, резервные копии в `migration_backups/`).
-  - Горячая перезагрузка туннеля при изменении DNS, MTU, IPv6, блокировки QUIC, TLS-фрагментации, Auto-Select, LAN и правил маршрутизации.
+  - **WireGuard** (`endpoints` sing-box v1.14), **SOCKS5**, **HTTP/HTTPS**, обфускация **Hysteria 2 Salamander**, **Auto-Select** (`Single` / `URL-Test` / `Fallback`), TLS-фрагментация, GeoSite/GeoIP, `ClashApiClient`, миграция Room v2 → v3 и горячая перезагрузка туннеля.
 
 ### Изменено и исправлено
-- **Полное удаление Tor из Android-клиента**: удалены движок, экраны и зависимости Tor в `:app` и `:core` в пользу единого оптимизированного ядра `sing-box` v1.14.4.
-- **Исправление регрессий VPN и пинга**:
-  - Команды `ProxyVpnService` переведены на последовательный `Channel<ServiceCommand>`, устранена утечка файловых дескрипторов `/dev/tun` (`ZERO_TUN_FDS_LEAKED`).
-  - Переработан `LatencyTester` / `PingTester`: резолв и сокеты в обход VPN, защита от FakeIP/loopback (`NetworkEnvironment`), точные `TCP` и `HTTP GET` проверки.
-- **Исправление системного трея Windows**: добавлен `TrayTextSanitizer`, убирающий неподдерживаемые эмодзи и флаги из нативного Win32 меню вместо `□□□□`.
-- **Аудит безопасности и приватности**:
-  - Действия виджета изолированы в неэкспортируемом `WidgetActionReceiver`; отладочные диплинки `nebula://set?...` ограничены `BuildConfig.DEBUG`.
-  - Release-конфигурация `network_security_config.xml` доверяет только системным сертификатам; сужены пути `file_paths.xml`.
-  - Внедрена защита от SSRF и gzip/payload-бомб (`HttpFetchGuard`) при загрузке подписок и лимиты YAML-алиасов в `ClashYamlParser`.
-  - Чувствительные поля (`wireGuard`, `obfsPassword`, `realityPublicKey`, `lanSharingPassword`) зашифрованы через Android Keystore (AES-GCM) и Windows DPAPI; усилено редактирование логов диагностики и приватность уведомлений.
-
-### Проверка
-- Все модульные тесты (`:core`, `:desktop`, `:app`) пройдены без ошибок, Android Lint (`0` Fatal / `0` Error), собраны подписанные v2 release APK с `baseline.prof` и пройдена E2E-проверка VPN-туннеля на эмуляторе.
+- Полностью удалён Tor из Android-клиента в пользу единого ядра `sing-box` v1.14.4.
+- Устранена утечка файловых дескрипторов `/dev/tun` (`ZERO_TUN_FDS_LEAKED`), переработан `LatencyTester` / `PingTester` в обход VPN.
+- Исправлен системный трей Windows (`TrayTextSanitizer` без `□□□□`).
+- Проведён аудит безопасности: изоляция виджета, `HttpFetchGuard` против SSRF, лимиты YAML-алиасов, Android Keystore AES-GCM и Windows DPAPI.
 
 ---
 
