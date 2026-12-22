@@ -208,7 +208,7 @@ fun main(args: Array<String>) {
                         }
                     },
                     state = mainWindowState,
-                    title = "Nebula VPN 2.0.3",
+                    title = "Nebula VPN ${DesktopAppState.APP_VERSION}",
                     icon = windowIcon,
                     alwaysOnTop = appState.isAlwaysOnTop
                 ) {

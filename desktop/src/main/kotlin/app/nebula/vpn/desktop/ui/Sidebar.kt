@@ -123,7 +123,7 @@ fun Sidebar(state: DesktopAppState) {
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Desktop  2.0.3",
+                                text = "Desktop  ${DesktopAppState.APP_VERSION}",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

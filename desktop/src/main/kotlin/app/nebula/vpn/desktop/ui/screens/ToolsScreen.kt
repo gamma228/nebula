@@ -737,7 +737,7 @@ private suspend fun runDoctorDiagnostics(state: DesktopAppState): List<DoctorIte
 
 internal fun buildDoctorReport(state: DesktopAppState, results: List<DoctorItem>): String {
     val sb = StringBuilder()
-    sb.appendLine("=== NEBULA WINDOWS 2.0.3 DIAGNOSTIC REPORT ===")
+    sb.appendLine("=== NEBULA WINDOWS ${DesktopAppState.APP_VERSION} DIAGNOSTIC REPORT ===")
     sb.appendLine("Time: ${java.time.LocalDateTime.now()}")
     sb.appendLine("OS: ${System.getProperty("os.name")} (${System.getProperty("os.arch")}) | Admin: ${state.isRunningAsAdmin}")
     val mode = if (state.connectionMode == "TUN") "TUN" else "SYSTEM_PROXY"

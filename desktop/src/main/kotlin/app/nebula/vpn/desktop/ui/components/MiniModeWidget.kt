@@ -107,7 +107,7 @@ fun MiniModeWidget(
                             modifier = Modifier.size(17.dp)
                         )
                         Text(
-                            text = "Nebula 2.0.3",
+                            text = "Nebula ${DesktopAppState.APP_VERSION}",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground

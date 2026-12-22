@@ -850,7 +850,7 @@ fun SettingsScreen(state: DesktopAppState) {
                                 onClick = {
                                     val chooser = JFileChooser().apply {
                                         dialogTitle = DesktopStrings.get("backup_export", lang)
-                                        selectedFile = File("nebula-2.0.3.nebulabackup")
+                                        selectedFile = File("nebula-${DesktopAppState.APP_VERSION}.nebulabackup")
                                     }
                                     if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
                                         state.exportBackup(chooser.selectedFile, backupPassword) { ok, msg ->
@@ -897,7 +897,7 @@ fun SettingsScreen(state: DesktopAppState) {
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = "Nebula VPN Desktop v2.0.3",
+                            text = "Nebula VPN Desktop v${DesktopAppState.APP_VERSION}",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface

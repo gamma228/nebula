@@ -1,6 +1,6 @@
 ; Inno Setup 6 Script for Nebula VPN Windows Desktop Client
 #define MyAppName "Nebula VPN"
-#define MyAppVersion "2.0.3"
+#define MyAppVersion "2.0.5"
 #define MyAppPublisher "Nebula"
 #define MyAppURL "https://github.com/gamma228/nebula"
 #define MyAppExeName "Nebula.exe"
@@ -32,7 +32,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog commandline
 AppMutex=NebulaVPNAppMutex
 CloseApplications=yes
-RestartApplications=no
+RestartApplications=yes
 UninstallDisplayIcon={app}\{#MyAppExeName}
 VersionInfoVersion={#MyAppVersion}.0
 VersionInfoCompany={#MyAppPublisher}
@@ -84,6 +84,7 @@ Root: HKA; Subkey: "Software\Classes\vmess\shell\open\command"; ValueType: strin
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifnotsilent
 
 [UninstallRun]
 ; Restore only an outstanding Nebula proxy session while its journal is available.
