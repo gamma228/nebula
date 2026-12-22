@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -914,19 +915,54 @@ fun SettingsScreen(state: DesktopAppState) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    if (Desktop.isDesktopSupported()) {
-                                        Desktop.getDesktop().open(state.workingDir)
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(DesktopStrings.get("about_open_folder", lang), fontSize = 12.5.sp)
+                            Button(
+                                enabled = !state.isCheckingUpdates && !state.isDownloadingUpdate,
+                                onClick = { state.checkForUpdates(userInitiated = true) },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                val btnLabel = when {
+                                    state.isCheckingUpdates -> DesktopStrings.get("update_checking", lang)
+                                    state.availableUpdate != null -> "${DesktopStrings.get("update_action_update", lang)} v${state.availableUpdate!!.version}"
+                                    else -> DesktopStrings.get("update_check_btn", lang)
+                                }
+                                Text(btnLabel, fontSize = 12.5.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        if (Desktop.isDesktopSupported()) {
+                                            Desktop.getDesktop().open(state.workingDir)
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(DesktopStrings.get("about_open_folder", lang), fontSize = 12.5.sp)
+                            }
+                        }
+                        state.updateStatusNotice?.let { notice ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = notice,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        state.updateErrorMessage?.takeIf { !state.showUpdateDialog }?.let { err ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = err,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
                 }

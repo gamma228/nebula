@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +55,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -590,6 +592,17 @@ fun SettingsScreen(
     val titlePanic = stringResource(R.string.panic_wipe)
     val titleLang = stringResource(R.string.language_title)
     val titleAbout = stringResource(R.string.about_title)
+    val titleUpdates = stringResource(R.string.update_check_title)
+    val updateState by app.nebula.vpn.ui.update.AndroidAppUpdater.state.collectAsState()
+    val upToDateToast = stringResource(R.string.update_up_to_date_toast)
+
+    LaunchedEffect(updateState.isUpToDateChecked, updateState.errorMessage) {
+        when {
+            updateState.isUpToDateChecked -> snackbarHostState.showSnackbar(upToDateToast)
+            !updateState.errorMessage.isNullOrBlank() && !updateState.showDialog ->
+                snackbarHostState.showSnackbar(updateState.errorMessage!!)
+        }
+    }
 
     fun matches(vararg haystacks: String): Boolean {
         val q = searchQuery.trim()
@@ -605,7 +618,7 @@ fun SettingsScreen(
     val showDiagnosticsGroup = matches(titleDoctor, titleLogs, "Doctor", "Logs", "Demo")
     val showSystemGroup = matches(
         titleBiometric, titleFlagSecure, titlePanic, titleLang, languageValueLabel,
-        titleAbout, "Privacy", "About"
+        titleUpdates, titleAbout, "Privacy", "About", "Update", "Обновление"
     )
 
     Scaffold(
@@ -988,6 +1001,23 @@ fun SettingsScreen(
                                     titleColor = colors.statusError,
                                     showChevron = true,
                                     onClick = { showPanicDialog = true }
+                                )
+                            }
+                            if (matches(titleUpdates, "Update", "Обновление")) {
+                                val available = updateState.availableUpdate
+                                val updateTrailing = when {
+                                    updateState.isChecking -> stringResource(R.string.update_checking)
+                                    updateState.isDownloading -> stringResource(R.string.update_downloading_pct, (updateState.downloadProgress * 100).toInt())
+                                    available != null -> stringResource(R.string.update_available_badge, available.version)
+                                    else -> "v${BuildConfig.VERSION_NAME}"
+                                }
+                                SettingsNavRow(
+                                    icon = Icons.Default.SystemUpdate,
+                                    title = titleUpdates,
+                                    trailingText = updateTrailing,
+                                    onClick = {
+                                        app.nebula.vpn.ui.update.AndroidAppUpdater.checkForUpdates(userInitiated = true)
+                                    }
                                 )
                             }
                             if (matches(titleAbout, "About", BuildConfig.VERSION_NAME)) {

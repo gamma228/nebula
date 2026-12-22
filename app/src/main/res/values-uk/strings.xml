@@ -652,4 +652,18 @@
     <string name="app_import_result_toast">Імпортовано: %1$d (усього обрано: %2$d)</string>
     <string name="app_import_result_switched_toast">Імпортовано: %1$d · увімкнено режим обходу застосунків</string>
     <string name="app_import_empty_toast">Не знайдено коректних імен пакетів</string>
+    <string name="update_banner_title">Вийшло оновлення v%1$s</string>
+    <string name="update_banner_subtitle">Натисніть, щоб оновити клієнт</string>
+    <string name="update_dialog_title">Оновлення до v%1$s</string>
+    <string name="update_version_transition">v%1$s → v%2$s</string>
+    <string name="update_action_update">Оновити</string>
+    <string name="update_action_later">Пізніше</string>
+    <string name="update_install_now">Встановити</string>
+    <string name="update_downloading_pct">Завантаження %1$d%%</string>
+    <string name="update_check_title">Перевірити оновлення</string>
+    <string name="update_checking">Перевірка…</string>
+    <string name="update_available_badge">Нова v%1$s</string>
+    <string name="update_up_to_date_toast">Встановлено останню версію</string>
+    <string name="update_sha_verified">Перевірка цілісності SHA-256</string>
+    <string name="update_install_permission_hint">Дозвольте встановлення застосунків із Nebula в налаштуваннях системи, потім натисніть «Встановити».</string>
 </resources>

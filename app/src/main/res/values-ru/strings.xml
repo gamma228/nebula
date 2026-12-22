@@ -652,4 +652,18 @@
     <string name="app_import_result_toast">Импортировано: %1$d (всего выбрано: %2$d)</string>
     <string name="app_import_result_switched_toast">Импортировано: %1$d · включён режим обхода приложений</string>
     <string name="app_import_empty_toast">Не найдено корректных имён пакетов</string>
+    <string name="update_banner_title">Вышло обновление v%1$s</string>
+    <string name="update_banner_subtitle">Нажмите, чтобы обновить клиент</string>
+    <string name="update_dialog_title">Обновление до v%1$s</string>
+    <string name="update_version_transition">v%1$s → v%2$s</string>
+    <string name="update_action_update">Обновить</string>
+    <string name="update_action_later">Позже</string>
+    <string name="update_install_now">Установить</string>
+    <string name="update_downloading_pct">Загрузка %1$d%%</string>
+    <string name="update_check_title">Проверить обновления</string>
+    <string name="update_checking">Проверка…</string>
+    <string name="update_available_badge">Новая v%1$s</string>
+    <string name="update_up_to_date_toast">Установлена последняя версия</string>
+    <string name="update_sha_verified">Проверка целостности SHA-256</string>
+    <string name="update_install_permission_hint">Разрешите установку приложений из Nebula в настройках системы, затем нажмите «Установить».</string>
 </resources>

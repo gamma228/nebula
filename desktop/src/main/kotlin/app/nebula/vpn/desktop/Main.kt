@@ -222,7 +222,14 @@ fun main(args: Array<String>) {
                             borderColor = activeColors.outline
                         )
                     }
-                    DesktopApp(appState)
+                    DesktopApp(
+                        state = appState,
+                        onRequestExitForUpdate = {
+                            hotkeyManager.stop()
+                            runBlocking { appState.controller.stop() }
+                            exitApplication()
+                        }
+                    )
                 }
             }
         }

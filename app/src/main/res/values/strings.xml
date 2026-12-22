@@ -652,4 +652,18 @@
     <string name="app_import_result_toast">Imported %1$d packages (%2$d total selected)</string>
     <string name="app_import_result_switched_toast">Imported %1$d packages · switched to App Bypass mode</string>
     <string name="app_import_empty_toast">No valid package names found</string>
+    <string name="update_banner_title">Update v%1$s available</string>
+    <string name="update_banner_subtitle">Tap to view details and update</string>
+    <string name="update_dialog_title">Update to v%1$s</string>
+    <string name="update_version_transition">v%1$s → v%2$s</string>
+    <string name="update_action_update">Update</string>
+    <string name="update_action_later">Later</string>
+    <string name="update_install_now">Install</string>
+    <string name="update_downloading_pct">Downloading %1$d%%</string>
+    <string name="update_check_title">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_available_badge">New v%1$s</string>
+    <string name="update_up_to_date_toast">You have the latest version</string>
+    <string name="update_sha_verified">SHA-256 verification enabled</string>
+    <string name="update_install_permission_hint">Allow installing apps from Nebula in system settings, then tap Install.</string>
 </resources>

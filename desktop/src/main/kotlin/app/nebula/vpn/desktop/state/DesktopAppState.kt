@@ -33,10 +33,15 @@ import app.nebula.vpn.core.storage.BackupManager
 import app.nebula.vpn.core.storage.DesktopStorageRepository
 import app.nebula.vpn.core.storage.DesktopSubscription
 import app.nebula.vpn.core.storage.NebulaBackupPayload
+import app.nebula.vpn.core.update.AppUpdateManager
+import app.nebula.vpn.core.update.ReleaseUpdateInfo
+import app.nebula.vpn.core.update.UpdateCheckResult
+import app.nebula.vpn.core.update.WindowsInstallKind
 import app.nebula.vpn.core.windows.NetworkRepairReport
 import app.nebula.vpn.core.windows.WindowsCoreController
 import app.nebula.vpn.core.windows.WindowsNetworkGuard
 import app.nebula.vpn.core.windows.WindowsSystemIntegration
+import app.nebula.vpn.desktop.update.WindowsAppUpdater
 import app.nebula.vpn.desktop.i18n.AppLanguage
 import app.nebula.vpn.desktop.theme.DesktopThemePreset
 import app.nebula.vpn.desktop.theme.NebulaThemePack
@@ -88,6 +93,9 @@ data class ExitIpSnapshot(
 class DesktopAppState(
     val workingDir: File = WindowsCoreController.resolveDefaultWorkingDir()
 ) {
+    companion object {
+        const val APP_VERSION = "2.0.3"
+    }
     private val errorHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, _ ->
         lastError = app.nebula.vpn.desktop.i18n.DesktopStrings.get("operation_error", currentLanguage)
     }
@@ -148,6 +156,22 @@ class DesktopAppState(
     var lastError by mutableStateOf<String?>(null)
     var isRefreshingSubscriptions by mutableStateOf(false)
     val refreshingSubscriptionIds = mutableStateListOf<String>()
+
+    // In-app GitHub Releases auto-updater state
+    val windowsInstallKind: WindowsInstallKind = WindowsAppUpdater.detectInstallKind()
+    var availableUpdate by mutableStateOf<ReleaseUpdateInfo?>(null)
+    var updateBannerDismissed by mutableStateOf(false)
+    var showUpdateDialog by mutableStateOf(false)
+    var isCheckingUpdates by mutableStateOf(false)
+    var isDownloadingUpdate by mutableStateOf(false)
+    var updateDownloadedBytes by mutableStateOf(0L)
+    var updateTotalBytes by mutableStateOf(0L)
+    var updateStatusNotice by mutableStateOf<String?>(null)
+    var updateErrorMessage by mutableStateOf<String?>(null)
+    private var updateDownloadJob: Job? = null
+
+    val updateDownloadProgress: Float
+        get() = if (updateTotalBytes > 0L) (updateDownloadedBytes.toFloat() / updateTotalBytes.toFloat()).coerceIn(0f, 1f) else 0f
     var pingingSubscriptionId by mutableStateOf<String?>(null)
     var logsRevision by mutableStateOf(0)
 
@@ -194,6 +218,125 @@ class DesktopAppState(
         startConnectionsPoller()
         startConnectionTimestampTracker()
         startSubscriptionAutoSync()
+        startStartupUpdateCheck()
+    }
+
+    private fun startStartupUpdateCheck() {
+        scope.launch {
+            delay(1800L)
+            checkForUpdates(userInitiated = false)
+        }
+    }
+
+    fun checkForUpdates(userInitiated: Boolean) {
+        if (isCheckingUpdates || isDownloadingUpdate) return
+        if (userInitiated && availableUpdate != null) {
+            updateErrorMessage = null
+            showUpdateDialog = true
+            return
+        }
+        isCheckingUpdates = true
+        if (userInitiated) {
+            updateErrorMessage = null
+            updateStatusNotice = null
+        }
+        scope.launch {
+            val result = AppUpdateManager.checkForWindowsUpdate(
+                currentVersion = APP_VERSION,
+                installKind = windowsInstallKind
+            )
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    availableUpdate = result.info
+                    updateBannerDismissed = false
+                    updateErrorMessage = null
+                    updateStatusNotice = null
+                    if (userInitiated) showUpdateDialog = true
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    availableUpdate = null
+                    if (userInitiated) {
+                        updateStatusNotice = app.nebula.vpn.desktop.i18n.DesktopStrings.get("update_up_to_date", currentLanguage)
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (userInitiated) {
+                        updateErrorMessage = result.message
+                    }
+                }
+            }
+            isCheckingUpdates = false
+        }
+    }
+
+    fun openUpdateDialog() {
+        if (availableUpdate != null) {
+            updateErrorMessage = null
+            showUpdateDialog = true
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (!isDownloadingUpdate) showUpdateDialog = false
+    }
+
+    fun dismissUpdateBanner() {
+        updateBannerDismissed = true
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        isDownloadingUpdate = false
+        updateDownloadedBytes = 0L
+        updateTotalBytes = 0L
+    }
+
+    fun startDownloadAndApplyUpdate(onRequestExit: () -> Unit) {
+        val info = availableUpdate ?: return
+        if (isDownloadingUpdate) return
+
+        isDownloadingUpdate = true
+        updateErrorMessage = null
+        updateDownloadedBytes = 0L
+        updateTotalBytes = info.selectedAsset.size
+
+        val updatesDir = File(workingDir, "updates")
+        val safeName = info.selectedAsset.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val targetFile = File(updatesDir, safeName)
+
+        updateDownloadJob?.cancel()
+        updateDownloadJob = scope.launch {
+            val downloadResult = AppUpdateManager.downloadAndVerifyUpdate(
+                info = info,
+                targetFile = targetFile,
+                currentVersion = APP_VERSION,
+                onProgress = { dl, total ->
+                    updateDownloadedBytes = dl
+                    updateTotalBytes = total
+                }
+            )
+            downloadResult.fold(
+                onSuccess = { downloadedFile ->
+                    // Gracefully stop VPN and restore Windows network before running installer
+                    runCatching { controller.stop() }
+                    val launchRes = WindowsAppUpdater.launchUpdate(downloadedFile)
+                    isDownloadingUpdate = false
+                    launchRes.fold(
+                        onSuccess = {
+                            onRequestExit()
+                        },
+                        onFailure = { err ->
+                            updateErrorMessage = err.message ?: "Could not launch updater"
+                        }
+                    )
+                },
+                onFailure = { err ->
+                    isDownloadingUpdate = false
+                    updateErrorMessage = err.message ?: "Update download failed"
+                }
+            )
+        }
     }
 
     private fun generateSecret(): String {

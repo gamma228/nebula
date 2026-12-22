@@ -790,6 +790,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         val homeViewModel: HomeViewModel = hiltViewModel()
+        val updateState by app.nebula.vpn.ui.update.AndroidAppUpdater.state.collectAsState()
+        val localCtx = LocalContext.current
+
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(1500L)
+            app.nebula.vpn.ui.update.AndroidAppUpdater.checkOnStartupIfNeeded()
+        }
 
         val configuration = LocalConfiguration.current
         val isWideScreen = configuration.screenWidthDp >= 600
@@ -918,6 +925,13 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        // Sleek top update banner when a newer GitHub release is available
+                        app.nebula.vpn.ui.update.UpdateAvailableBanner(
+                            state = updateState,
+                            onOpenDialog = { app.nebula.vpn.ui.update.AndroidAppUpdater.openDialog() },
+                            onDismiss = { app.nebula.vpn.ui.update.AndroidAppUpdater.dismissBanner() }
+                        )
+
                         // Unified edge-to-edge sub-screen TopBar
                         if (isSubScreen && currentScreen != Screen.Appearance) {
                             NebulaTopBar(
@@ -1026,6 +1040,13 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+
+                app.nebula.vpn.ui.update.UpdateAvailableDialog(
+                    state = updateState,
+                    onDismiss = { app.nebula.vpn.ui.update.AndroidAppUpdater.dismissDialog() },
+                    onStartUpdate = { app.nebula.vpn.ui.update.AndroidAppUpdater.startDownloadAndInstall(localCtx) },
+                    onCancelDownload = { app.nebula.vpn.ui.update.AndroidAppUpdater.cancelDownload() }
+                )
 
                 if (showQrScanner) {
                     QrScannerDialog(

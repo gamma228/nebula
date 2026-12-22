@@ -652,4 +652,18 @@
     <string name="app_import_result_toast">%1$d Pakete importiert (%2$d insgesamt gewählt)</string>
     <string name="app_import_result_switched_toast">%1$d Pakete importiert · App-Umgehung aktiviert</string>
     <string name="app_import_empty_toast">Keine gültigen Paketnamen gefunden</string>
+    <string name="update_banner_title">Update v%1$s verfügbar</string>
+    <string name="update_banner_subtitle">Tippen zum Anzeigen und Aktualisieren</string>
+    <string name="update_dialog_title">Auf v%1$s aktualisieren</string>
+    <string name="update_version_transition">v%1$s → v%2$s</string>
+    <string name="update_action_update">Aktualisieren</string>
+    <string name="update_action_later">Später</string>
+    <string name="update_install_now">Installieren</string>
+    <string name="update_downloading_pct">Laden %1$d%%</string>
+    <string name="update_check_title">Nach Updates suchen</string>
+    <string name="update_checking">Prüfen…</string>
+    <string name="update_available_badge">Neu v%1$s</string>
+    <string name="update_up_to_date_toast">Du nutzt bereits die neueste Version</string>
+    <string name="update_sha_verified">SHA-256-Prüfung aktiv</string>
+    <string name="update_install_permission_hint">Erlaube App-Installationen aus Nebula in den Systemeinstellungen und tippe dann auf „Installieren“.</string>
 </resources>

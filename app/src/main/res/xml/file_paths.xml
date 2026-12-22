@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="cache_exports" path="theme_exports/" />
     <cache-path name="diagnostics_exports" path="diagnostics_exports/" />
+    <cache-path name="apk_updates" path="updates/" />
 </paths>
