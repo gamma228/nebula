@@ -429,8 +429,8 @@ fun NebulaTheme(
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var sysRemoveAnim by remember(context) { mutableStateOf(isSystemRemoveAnimationsEnabled(context)) }
-    var isLifecycleStarted by remember(lifecycleOwner) {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
     var isScreenInteractive by remember(context) {
         val pm = context.getSystemService(PowerManager::class.java)
@@ -439,9 +439,16 @@ fun NebulaTheme(
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            isLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            isLifecycleResumed = when (event) {
+                Lifecycle.Event.ON_RESUME -> true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> false
+                else -> lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            }
             if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) {
                 sysRemoveAnim = isSystemRemoveAnimationsEnabled(context)
+                val pm = context.getSystemService(PowerManager::class.java)
+                isScreenInteractive = pm?.isInteractive != false
+            } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 val pm = context.getSystemService(PowerManager::class.java)
                 isScreenInteractive = pm?.isInteractive != false
             }
@@ -450,8 +457,7 @@ fun NebulaTheme(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Do NOT force-disable animations on Samsung/Android PowerSaveMode when the user explicitly keeps
-    // motionMode=FULL and liteUiMode=false; respect explicit liteUiMode, reduceMotion, and system Remove Animations.
+    // Pause all ambient GPU animations immediately on ON_PAUSE/screen-off for zero background battery drain.
     val motion = createNebulaMotion(
         durationMultiplier = config.motionDurationMultiplier,
         reduceMotion = config.reduceMotion || config.liteUiMode,
@@ -461,7 +467,7 @@ fun NebulaTheme(
     val ambientAnimationsActive = !motion.isOff &&
         motion.durationAmbientPulse > 0 &&
         !config.liteUiMode &&
-        isLifecycleStarted &&
+        isLifecycleResumed &&
         isScreenInteractive
 
     val icons = createNebulaIcons(style = config.iconStyle, scale = config.iconScale)

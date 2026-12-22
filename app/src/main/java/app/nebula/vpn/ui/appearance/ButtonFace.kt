@@ -55,11 +55,37 @@ internal fun StudioControl(design: ButtonDesign, state: ConnectionState, action:
     val scale by animateFloatAsState(if (pressed && !quiet) .955f else 1f,
         if (quiet) snap() else spring(.7f, 520f), label = "button press")
     val travel = animateFloatAsState(index / 2f, if (quiet) snap() else spring(.64f, 210f), label = "switch")
-    val angle = if (quiet || (design.face == Face.CUSTOM && design.slots.getOrNull(index) != null)) null else rememberInfiniteTransition(label = "live").animateFloat(
-        0f, 2f * PI.toFloat(),
-        infiniteRepeatable(tween(if (index == 1) 1300 else if (index == 2) 3400 else 5600, easing = LinearEasing)),
-        label = "angle"
-    )
+    val animActive = !quiet && !(design.face == Face.CUSTOM && design.slots.getOrNull(index) != null)
+    val angleState = remember { mutableFloatStateOf(0f) }
+    val curIndex by rememberUpdatedState(index)
+    LaunchedEffect(animActive) {
+        if (!animActive) return@LaunchedEffect
+        var lastDraw = 0L
+        val twoPi = 2f * PI.toFloat()
+        while (true) withFrameNanos { frame ->
+            if (lastDraw == 0L) {
+                lastDraw = frame
+                return@withFrameNanos
+            }
+            val elapsed = frame - lastDraw
+            val minStepNs = when (curIndex) {
+                1 -> 16_000_000L
+                2 -> 22_000_000L
+                else -> 33_000_000L
+            }
+            if (elapsed >= minStepNs) {
+                val dtMs = (elapsed / 1_000_000f).coerceAtMost(100f)
+                val periodMs = when (curIndex) {
+                    1 -> 1300f
+                    2 -> 3400f
+                    else -> 5600f
+                }
+                angleState.floatValue = (angleState.floatValue + (dtMs / periodMs) * twoPi) % twoPi
+                lastDraw = frame
+            }
+        }
+    }
+    val angle: State<Float>? = if (animActive) angleState else null
     Column(Modifier.fillMaxWidth().clip(Polaris.panel).clickable(source, null, role = Role.Button, onClick = click)
         .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val asset = design.slots.getOrNull(index)

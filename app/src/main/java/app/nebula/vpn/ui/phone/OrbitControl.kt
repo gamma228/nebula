@@ -187,18 +187,44 @@ internal fun OrbitControl(
     val sweep = animateFloatAsState(if (active) 356f else if (busy) 118f else 258f,
         tween(duration * 2, easing = FastOutSlowInEasing), label = "connectionArc")
     val press = animateFloatAsState(if (pressed) 0.96f else 1f, if (quiet) snap() else Polaris.feedback, label = "tap")
-    val infinite = if (!quiet) rememberInfiniteTransition(label = "orbitLive") else null
     val orbitPeriodMs = when {
         busy -> (1550 / speedMul).toInt().coerceAtLeast(600)
         active -> (6200 / speedMul).toInt().coerceAtLeast(2200)
         else -> (14500 / speedMul).toInt().coerceAtLeast(5000)
     }
-    val spin = infinite?.animateFloat(
-        0f, 360f, infiniteRepeatable(tween(orbitPeriodMs, easing = LinearEasing)), label = "orbit"
-    )
-    val wavePulse = infinite?.animateFloat(
-        0f, 1f, infiniteRepeatable(tween((2400 / speedMul).toInt().coerceAtLeast(1000), easing = FastOutSlowInEasing)), label = "wave"
-    )
+    val wavePeriodMs = (2400 / speedMul).toInt().coerceAtLeast(1000)
+    val spinState = remember { mutableFloatStateOf(0f) }
+    val waveState = remember { mutableFloatStateOf(0f) }
+    val curOrbitPeriod by rememberUpdatedState(orbitPeriodMs)
+    val curWavePeriod by rememberUpdatedState(wavePeriodMs)
+    val curBusy by rememberUpdatedState(busy)
+    val curActive by rememberUpdatedState(active)
+    LaunchedEffect(quiet) {
+        if (quiet) return@LaunchedEffect
+        var lastDraw = 0L
+        while (true) withFrameNanos { frame ->
+            if (lastDraw == 0L) {
+                lastDraw = frame
+                return@withFrameNanos
+            }
+            val elapsed = frame - lastDraw
+            val minStepNs = when {
+                curBusy -> 16_000_000L
+                curActive -> 22_000_000L
+                else -> 33_000_000L
+            }
+            if (elapsed >= minStepNs) {
+                val dtMs = (elapsed / 1_000_000f).coerceAtMost(100f)
+                spinState.floatValue = (spinState.floatValue + (dtMs / curOrbitPeriod) * 360f) % 360f
+                if (curActive || curBusy) {
+                    waveState.floatValue = (waveState.floatValue + dtMs / curWavePeriod) % 1f
+                }
+                lastDraw = frame
+            }
+        }
+    }
+    val spin: State<Float>? = if (quiet) null else spinState
+    val wavePulse: State<Float>? = if (quiet) null else waveState
 
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val field = minOf(maxWidth * 0.87f, ((if (compact) 206 else 244) * scale.coerceIn(0.70f, 1.40f)).dp)

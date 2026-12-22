@@ -1005,13 +1005,23 @@ class ProxyVpnService : VpnService(), TunProvider {
                         memoryUsageBytes = core.memoryUsageBytes, activeConnections = core.activeConnections
                     )
                     if (!isActive) break
-                    vpnRepository.updateStats(stats)
+                    if (policy.visible) {
+                        vpnRepository.updateStats(stats)
+                    }
                     if (!resumed) {
-                        idle = if (stats.downloadSpeedBps == 0L && stats.uploadSpeedBps == 0L) idle + 1 else 0
+                        idle = if (stats.downloadSpeedBps < 2048L && stats.uploadSpeedBps < 2048L) idle + 1 else 0
                         val connected = vpnRepository.connectionState.value as? ConnectionState.Connected
-                        if (policy.showSpeed && connected != null && now - lastNotifiedAt >= 3000L) {
+                        val notifIntervalMs = when {
+                            policy.visible -> 3000L
+                            policy.powerSave || policy.profile == PowerProfile.BATTERY_SAVER -> 20_000L
+                            else -> 10_000L
+                        }
+                        if (policy.showSpeed && connected != null && now - lastNotifiedAt >= notifIntervalMs) {
+                            // Suppress tiny background keepalive jitter (< 2 KB/s) so SystemUI does not wake repeatedly
+                            val displayDown = if (!policy.visible && stats.downloadSpeedBps < 2048L) 0L else stats.downloadSpeedBps
+                            val displayUp = if (!policy.visible && stats.uploadSpeedBps < 2048L) 0L else stats.uploadSpeedBps
                             val title = getString(R.string.notif_title_connected, connected.profileName)
-                            val text = "↓ ${formatSpeed(stats.downloadSpeedBps)}   ↑ ${formatSpeed(stats.uploadSpeedBps)}"
+                            val text = "↓ ${formatSpeed(displayDown)}   ↑ ${formatSpeed(displayUp)}"
                             val tone = if (connected.isDegraded) NotifTone.DEGRADED else NotifTone.CONNECTED
                             val key = "$title|$text|$tone"
                             if (key != lastNotification) {
@@ -1064,6 +1074,7 @@ class ProxyVpnService : VpnService(), TunProvider {
         }
         val accentTint = if (tone == NotifTone.DEGRADED) 0xFFF59E0B.toInt() else 0xFF38BDF8.toInt()
 
+        val connectedAt = (vpnRepository.connectionState.value as? ConnectionState.Connected)?.connectedAt
         val builder = NotificationCompat.Builder(this, NebulaApp.VPN_NOTIFICATION_CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(content)
@@ -1077,8 +1088,11 @@ class ProxyVpnService : VpnService(), TunProvider {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setUsesChronometer(tone != NotifTone.CONNECTING)
-            .setShowWhen(true)
+            .setUsesChronometer(tone != NotifTone.CONNECTING && connectedAt != null)
+            .setShowWhen(connectedAt != null)
+        if (connectedAt != null) {
+            builder.setWhen(connectedAt)
+        }
 
         if (tone == NotifTone.DEGRADED) {
             val doctorIntent = cachedDoctorIntent ?: PendingIntent.getActivity(

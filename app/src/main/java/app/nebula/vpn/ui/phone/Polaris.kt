@@ -105,16 +105,29 @@ internal fun PolarisSky(phase: Phase, running: Boolean, modifier: Modifier = Mod
         pulse.snapTo(if (success) 0f else 1f)
         if (success) pulse.animateTo(1f, tween(960, easing = FastOutSlowInEasing))
     }
+    val currentPhase by rememberUpdatedState(phase)
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        var last = 0L
+        var lastDraw = 0L
         val cycle = 2f * PI.toFloat() * 12f
         while (true) withFrameNanos { frame ->
-            if (last != 0L) {
-                val dt = (frame - last).coerceIn(0L, 50_000_000L)
-                time.floatValue = (time.floatValue + dt * 0.00000000145f * speed.value) % cycle
+            if (lastDraw == 0L) {
+                lastDraw = frame
+                return@withFrameNanos
             }
-            last = frame
+            val elapsed = frame - lastDraw
+            // Adaptive frame-pacing avoids redundant 120Hz full-screen redraws on LTPO OLED displays
+            // while keeping motion speed identical (30fps calm idle, 45fps online, 60fps active transitions).
+            val minStepNs = when {
+                pulse.value < 1f || currentPhase == Phase.Starting || currentPhase == Phase.Retrying -> 16_000_000L
+                currentPhase == Phase.Online -> 22_000_000L
+                else -> 33_000_000L
+            }
+            if (elapsed >= minStepNs) {
+                val dt = elapsed.coerceIn(0L, 100_000_000L)
+                time.floatValue = (time.floatValue + dt * 0.00000000145f * speed.value) % cycle
+                lastDraw = frame
+            }
         }
     }
     val hue = when (phase) {
