@@ -15,6 +15,7 @@ import java.awt.Polygon
 import java.awt.RenderingHints
 import java.awt.Window
 import java.awt.image.BufferedImage
+import javax.swing.SwingUtilities
 
 private interface DwmapiNative : Library {
     fun DwmSetWindowAttribute(
@@ -52,6 +53,17 @@ object WindowsWindowStyling {
         return (b shl 16) or (g shl 8) or r
     }
 
+    private data class AppliedStyleKey(
+        val hwnd: Long,
+        val isDark: Boolean,
+        val captionRef: Int,
+        val textRef: Int,
+        val borderRef: Int
+    )
+
+    @Volatile
+    private var lastApplied: AppliedStyleKey? = null
+
     fun applyWindowTheme(
         window: Window,
         isDark: Boolean,
@@ -61,22 +73,47 @@ object WindowsWindowStyling {
     ) {
         if (!System.getProperty("os.name", "").contains("Windows", ignoreCase = true)) return
         val dwm = DwmapiNative.INSTANCE ?: return
-        runCatching {
-            val ptr = Native.getComponentPointer(window) ?: return
-            val hwnd = WinDef.HWND(ptr)
+        val captionColorRef = composeColorToWin32ColorRef(captionColor)
+        val textColorRef = composeColorToWin32ColorRef(textColor)
+        val borderColorRef = composeColorToWin32ColorRef(borderColor)
 
-            val darkRef = IntByReference(if (isDark) 1 else 0)
-            dwm.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, darkRef.pointer, 4)
-            dwm.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, darkRef.pointer, 4)
+        val applyAction = {
+            runCatching {
+                if (!window.isDisplayable) return@runCatching
+                val ptr = Native.getComponentPointer(window) ?: return@runCatching
+                val key = AppliedStyleKey(
+                    hwnd = Pointer.nativeValue(ptr),
+                    isDark = isDark,
+                    captionRef = captionColorRef,
+                    textRef = textColorRef,
+                    borderRef = borderColorRef
+                )
+                if (lastApplied == key) return@runCatching
+                lastApplied = key
 
-            val captionRef = IntByReference(composeColorToWin32ColorRef(captionColor))
-            dwm.DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, captionRef.pointer, 4)
+                val hwnd = WinDef.HWND(ptr)
+                val darkRef = IntByReference(if (isDark) 1 else 0)
+                // Windows 10 20H1+ & Windows 11 use attribute 20; only fall back to legacy 19 if 20 fails.
+                val hrDark = dwm.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, darkRef.pointer, 4)
+                if (hrDark != 0) {
+                    dwm.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, darkRef.pointer, 4)
+                }
 
-            val textRef = IntByReference(composeColorToWin32ColorRef(textColor))
-            dwm.DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, textRef.pointer, 4)
+                val captionRef = IntByReference(captionColorRef)
+                dwm.DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, captionRef.pointer, 4)
 
-            val borderRef = IntByReference(composeColorToWin32ColorRef(borderColor))
-            dwm.DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, borderRef.pointer, 4)
+                val textRef = IntByReference(textColorRef)
+                dwm.DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, textRef.pointer, 4)
+
+                val borderRef = IntByReference(borderColorRef)
+                dwm.DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, borderRef.pointer, 4)
+            }
+        }
+
+        if (SwingUtilities.isEventDispatchThread()) {
+            applyAction()
+        } else {
+            SwingUtilities.invokeLater { applyAction() }
         }
     }
 

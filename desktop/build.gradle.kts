@@ -26,11 +26,18 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "app.nebula.vpn.desktop.MainKt"
+        jvmArgs(
+            "-Dskiko.renderApi=SOFTWARE_FAST",
+            "-Dskiko.vsync.enabled=false",
+            "-Dsun.java2d.d3d=false",
+            "-Dsun.java2d.noddraw=true",
+            "-Dsun.java2d.opengl=false"
+        )
         nativeDistributions {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe)
             packageName = "Nebula"
-            packageVersion = "2.0.6"
+            packageVersion = "2.0.7"
             description = "Nebula VPN Desktop Client"
             vendor = "Nebula"
             windows {

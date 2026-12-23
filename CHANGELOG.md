@@ -6,6 +6,17 @@
 
 ---
 
+## [2.0.7] - 2026-12-23
+
+### Исправлено (Windows Desktop — рендеринг, NVIDIA G-Sync/180Hz и стабильность старта)
+- **Устранено мерцание всего экрана, кратковременное отключение изображения/окна и баг с артефактом снизу окна на Windows 11 + NVIDIA RTX + 144–240Hz G-Sync/VRR + HAGS:**
+  - В `desktop/build.gradle.kts` (`jvmArgs`) и `Main.kt` рендерер Skiko по умолчанию переведён на `SOFTWARE_FAST` (`-Dskiko.renderApi=SOFTWARE_FAST`, `-Dskiko.vsync.enabled=false`) с полным отключением конфликтующего Java2D D3D9/DDraw/OpenGL (`-Dsun.java2d.d3d=false`, `-Dsun.java2d.noddraw=true`, `-Dsun.java2d.opengl=false`). Переопределение доступно через переменную среды `NEBULA_RENDER_API`.
+  - В `WindowsWindowStyling.kt` вызовы `DwmSetWindowAttribute` дедуплицированы, перенесены на Swing EDT с проверкой `isDisplayable`, а устаревший атрибут `19` вызывается только при неуспехе атрибута `20`.
+  - В `DesktopAppState.kt` добавлена синхронная предзагрузка лёгкого `settings.json` до открытия окна (нулевой скачок темы/иконки на старте) и атомарная публикация через `Snapshot.withMutableSnapshot`.
+  - В `DesktopTray.kt` закеширован `BitmapPainter` иконки трея; в `Main.kt` коллбэки `SingleInstanceGuard` и `GlobalHotkeyManager` переведены на `SwingUtilities.invokeLater`.
+
+---
+
 ## [2.0.6] - 2026-12-23
 
 ### Обновлено ядро (`sing-box` v1.14.4 → v1.14.10)

@@ -94,7 +94,7 @@ class DesktopAppState(
     val workingDir: File = WindowsCoreController.resolveDefaultWorkingDir()
 ) {
     companion object {
-        const val APP_VERSION = "2.0.6"
+        const val APP_VERSION = "2.0.7"
     }
     private val errorHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, _ ->
         lastError = app.nebula.vpn.desktop.i18n.DesktopStrings.get("operation_error", currentLanguage)
@@ -213,6 +213,12 @@ class DesktopAppState(
     )
 
     init {
+        // Preload lightweight settings.json (< 1 KB) synchronously before Window opens so
+        // Frame 1 renders with the final theme, accent, language, and alwaysOnTop state
+        // with zero theme-flash or repeated DWM frame repaints.
+        runCatching { kotlinx.coroutines.runBlocking { storage.getSettings() } }
+            .getOrNull()
+            ?.let(::applySettingsSnapshot)
         loadData()
         startTrafficSampler()
         startConnectionsPoller()
@@ -345,9 +351,8 @@ class DesktopAppState(
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
-    fun loadData() {
-        scope.launch {
-            val settings = storage.getSettings()
+    private fun applySettingsSnapshot(settings: app.nebula.vpn.core.storage.DesktopSettings) {
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
             currentLanguage = AppLanguage.entries.firstOrNull { it.code.equals(settings.languageCode, true) } ?: AppLanguage.RU
             currentThemeMode = runCatching { ThemeMode.valueOf(settings.themeMode) }.getOrDefault(ThemeMode.DARK)
             surfaceStyle = runCatching { SurfaceStyle.valueOf(settings.surfaceStyle) }.getOrDefault(SurfaceStyle.GLASS)
@@ -355,7 +360,6 @@ class DesktopAppState(
             customAccentHex = settings.customAccentHex
             backgroundImagePath = settings.backgroundImagePath
             backgroundDimAlpha = settings.backgroundDimAlpha
-            wallpaperBitmap = loadWallpaper(settings.backgroundImagePath)
             isAlwaysOnTop = settings.alwaysOnTop
             globalHotkeysEnabled = settings.globalHotkeysEnabled
             autoConnectOnLaunch = settings.autoConnectOnLaunch
@@ -377,18 +381,31 @@ class DesktopAppState(
             tunMtu = settings.tunMtu.coerceIn(1280, 9000)
             mixedInboundPort = settings.mixedInboundPort.coerceIn(1024, 65535)
             clashApiPort = settings.clashApiPort.coerceIn(1024, 65535)
+        }
+    }
 
+    fun loadData() {
+        scope.launch {
+            val settings = storage.getSettings()
+            applySettingsSnapshot(settings)
+            val loadedWallpaper = loadWallpaper(settings.backgroundImagePath)
             val loadedProfiles = storage.getAllProfiles()
-            _profiles.value = loadedProfiles
-            _subscriptions.value = storage.getAllSubscriptions()
-
+            val loadedSubs = storage.getAllSubscriptions()
             val selectedId = storage.getSelectedProfileId()
+            val loadedRules = storage.getAllRules()
+            val loadedAutostart = integration.isAutoStartEnabled()
+
+            _profiles.value = loadedProfiles
+            _subscriptions.value = loadedSubs
             _selectedProfile.value = loadedProfiles.firstOrNull { it.id == selectedId }
                 ?: loadedProfiles.firstOrNull { !it.isStub }
                 ?: loadedProfiles.firstOrNull()
+            _rules.value = loadedRules
 
-            _rules.value = storage.getAllRules()
-            autostartEnabled = integration.isAutoStartEnabled()
+            androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                wallpaperBitmap = loadedWallpaper
+                autostartEnabled = loadedAutostart
+            }
 
             if (autoConnectOnLaunch && !autoConnectTriggered && _selectedProfile.value != null && !connectionState.value.isConnected) {
                 autoConnectTriggered = true

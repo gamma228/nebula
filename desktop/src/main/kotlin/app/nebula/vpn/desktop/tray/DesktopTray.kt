@@ -129,7 +129,9 @@ fun ApplicationScope.DesktopTray(
     val profiles by state.profiles.collectAsState()
     val lang = state.currentLanguage
 
-    val iconImage = remember(connState) { renderShieldTrayIcon(connState) }
+    val trayPainter = remember(connState) {
+        BitmapPainter(renderShieldTrayIcon(connState).toComposeImageBitmap())
+    }
 
     val statusText = if (protection == ProtectionState.ERROR) DesktopStrings.get("status_failed", lang)
         else if (locked) DesktopStrings.get("guard_blocked", lang) else when (connState) {
@@ -153,7 +155,7 @@ fun ApplicationScope.DesktopTray(
     }
 
     Tray(
-        icon = BitmapPainter(iconImage.toComposeImageBitmap()),
+        icon = trayPainter,
         state = trayState,
         tooltip = tooltipText,
         onAction = onToggleWindow,

@@ -1,39 +1,50 @@
-# Nebula v2.0.6 — Кроссплатформенный прокси- и VPN-клиент (Android и Windows)
+# Nebula v2.0.7 — Кроссплатформенный прокси- и VPN-клиент (Android и Windows)
 
 **Nebula** — открытый, быстрый и ориентированный на приватность прокси- и VPN-клиент для **Android** и **Windows**, написанный полностью на **Kotlin** с использованием **Jetpack Compose**, **Compose Multiplatform** и официального ядра [sing-box](https://github.com/SagerNet/sing-box) (`libbox` **v1.14.10**).
 
-Nebula v2.0.6 обновляет сетевое ядро **sing-box до стабильного v1.14.10** на обеих платформах (с уменьшенным размером Android-библиотек `libbox.aar`), полностью очищает генератор конфигов от `deprecated`-полей и значительно усиливает встроенный конвертер Xray/v2rayN/Happ-подписок (`vless://`, `hy2://`, `tuic://`, `ss://`, JSON-массивы).
+Nebula v2.0.7 полностью устраняет **мерцание всего экрана, кратковременное отключение монитора/окна и графические артефакты снизу окна на Windows 11 с NVIDIA RTX + 144–240Hz G-Sync/VRR**, а также включает обновлённое ядро **sing-box v1.14.10**, автообновление из GitHub Releases и оптимизацию батареи Android.
 
 ---
 
-## Скачать (`v2.0.6` — актуальный релиз)
+## Скачать (`v2.0.7` — актуальный релиз)
 
-Готовые установочные пакеты и подписанные APK доступны на странице [GitHub Releases (`v2.0.6`)](https://github.com/gamma228/nebula/releases/tag/v2.0.6):
+Готовые установочные пакеты и подписанные APK доступны на странице [GitHub Releases (`v2.0.7`)](https://github.com/gamma228/nebula/releases/tag/v2.0.7):
 
 ### Android (8.0+ / API 26–35, включая Android 15–17 и Samsung One UI)
 | Файл | Архитектура / Назначение | Примечание |
 |---|---|---|
-| `Nebula-2.0.6-arm64-v8a.apk` | 64-bit ARM (`arm64-v8a`) | **Рекомендуется** для современных смартфонов (Samsung S25 Ultra, Pixel, Xiaomi и др.) |
-| `Nebula-2.0.6-armeabi-v7a.apk` | 32-bit ARM (`armeabi-v7a`) | Для старых 32-разрядных ARM-устройств |
-| `Nebula-2.0.6-x86_64.apk` | 64-bit x86 (`x86_64`) | Для эмуляторов Android и устройств x86_64 |
-| `Nebula-2.0.6-universal.apk` | Универсальный APK | Все архитектуры в одном файле |
+| `Nebula-2.0.7-arm64-v8a.apk` | 64-bit ARM (`arm64-v8a`) | **Рекомендуется** для современных смартфонов (Samsung S25 Ultra, Pixel, Xiaomi и др.) |
+| `Nebula-2.0.7-armeabi-v7a.apk` | 32-bit ARM (`armeabi-v7a`) | Для старых 32-разрядных ARM-устройств |
+| `Nebula-2.0.7-x86_64.apk` | 64-bit x86 (`x86_64`) | Для эмуляторов Android и устройств x86_64 |
+| `Nebula-2.0.7-universal.apk` | Универсальный APK | Все архитектуры в одном файле |
 
 ### Windows (Windows 10 1809+ / 11 x64)
 | Файл | Тип | Примечание |
 |---|---|---|
-| `Nebula-Setup-2.0.6.exe` | Установщик Inno Setup | **Рекомендуется** (включает JRE, `sing-box.exe v1.14.10`, `wintun.dll`, `guard`, `Repair-Internet.bat` и автообновление) |
-| `Nebula-Portable-2.0.6.zip` | Портативный ZIP-архив | Распакуйте в любую папку и запускайте `Nebula.exe` без установки (поддерживает автообновление) |
+| `Nebula-Setup-2.0.7.exe` | Установщик Inno Setup | **Рекомендуется** (включает JRE, `sing-box.exe v1.14.10`, `wintun.dll`, `guard`, `Repair-Internet.bat` и автообновление) |
+| `Nebula-Portable-2.0.7.zip` | Портативный ZIP-архив | Распакуйте в любую папку и запускайте `Nebula.exe` без установки (поддерживает автообновление) |
 
-### Проверка контрольных сумм (`SHA256SUMS-v2.0.6.txt`)
+### Проверка контрольных сумм (`SHA256SUMS-v2.0.7.txt`)
 ```powershell
 # PowerShell (Windows)
-Get-FileHash .\Nebula-2.0.6-arm64-v8a.apk -Algorithm SHA256
-Get-FileHash .\Nebula-Setup-2.0.6.exe -Algorithm SHA256
+Get-FileHash .\Nebula-2.0.7-arm64-v8a.apk -Algorithm SHA256
+Get-FileHash .\Nebula-Setup-2.0.7.exe -Algorithm SHA256
 ```
 ```bash
 # Linux / macOS / Git Bash
-sha256sum -c SHA256SUMS-v2.0.6.txt
+sha256sum -c SHA256SUMS-v2.0.7.txt
 ```
+
+---
+
+## Что нового в v2.0.7
+
+### Исправление рендеринга на Windows 11 + NVIDIA 144–240Hz G-Sync/VRR
+- **Устранено мерцание экрана, отключение монитора на 2–3 сек и артефакты снизу окна:**
+  - По умолчанию Skiko переведён на стабильный движок **`SOFTWARE_FAST`** с отключением конфликтующих `Direct3D 9/12` / `OpenGL` DXGI-цепочек (`-Dskiko.renderApi=SOFTWARE_FAST`, `-Dskiko.vsync.enabled=false`, `-Dsun.java2d.d3d=false`, `-Dsun.java2d.noddraw=true`). Это полностью исключает ложные переключения **NVIDIA G-Sync / HDMI VRR / MPO** на высокогерцовых мониторах и снижает расход VRAM (при желании можно переопределить через переменную среды `NEBULA_RENDER_API`).
+  - Исправлен `WindowsWindowStyling.applyWindowTheme`: вызовы `DwmSetWindowAttribute` дедуплицированы, перенесены строго на Swing EDT с проверкой `isDisplayable`, убран лишний вызов устаревшего атрибута `19` на Windows 11.
+  - Лёгкий `settings.json` предзагружается синхронно до показа первого кадра окна (0 вспышек смены темы при запуске), а мутации состояния в `DesktopAppState` объединены в атомарный `Snapshot.withMutableSnapshot`.
+  - В `DesktopTray` закеширован `BitmapPainter`, чтобы системный трей не перерисовывал иконку на каждой рекомпозиции, а `SingleInstanceGuard` и `GlobalHotkeyManager` переведены на `SwingUtilities.invokeLater`.
 
 ---
 

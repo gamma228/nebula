@@ -23,9 +23,26 @@ import app.nebula.vpn.desktop.ui.components.MiniModeWidget
 import kotlinx.coroutines.runBlocking
 import java.awt.Dimension
 import java.io.File
+import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    // Prevent Windows 11 + NVIDIA G-Sync/VRR/MPO full-screen flicker, monitor blackouts, and
+    // detached AWT bottom-canvas artifacts caused by Skiko DX12/OpenGL swapchains and Java2D D3D9.
+    // Power users can still override via NEBULA_RENDER_API env var or -Dskiko.renderApi=...
+    val envRenderApi = System.getenv("NEBULA_RENDER_API")?.trim()?.uppercase()
+    if (!envRenderApi.isNullOrBlank()) {
+        System.setProperty("skiko.renderApi", envRenderApi)
+    } else if (System.getProperty("skiko.renderApi").isNullOrBlank()) {
+        System.setProperty("skiko.renderApi", "SOFTWARE_FAST")
+    }
+    if (System.getProperty("skiko.vsync.enabled").isNullOrBlank()) {
+        System.setProperty("skiko.vsync.enabled", "false")
+    }
+    System.setProperty("sun.java2d.d3d", "false")
+    System.setProperty("sun.java2d.noddraw", "true")
+    System.setProperty("sun.java2d.opengl", "false")
+
     // Dynamically locate skiko native library in packaged application layout
     try {
         val jarDir = File(SingleInstanceGuard::class.java.protectionDomain.codeSource.location.toURI()).parentFile
@@ -108,9 +125,11 @@ fun main(args: Array<String>) {
         }
 
         restoreWindowTrigger = {
-            isVisible = true
-            mainWindowState.isMinimized = false
-            miniWindowState.isMinimized = false
+            SwingUtilities.invokeLater {
+                isVisible = true
+                mainWindowState.isMinimized = false
+                miniWindowState.isMinimized = false
+            }
         }
 
         // Global Windows Hotkeys: Ctrl+Shift+V (Toggle VPN), Ctrl+Shift+N (Show/Hide Window)
@@ -118,10 +137,12 @@ fun main(args: Array<String>) {
             GlobalHotkeyManager(
                 onToggleConnect = { appState.toggleConnect() },
                 onToggleWindow = {
-                    isVisible = !isVisible
-                    if (isVisible) {
-                        mainWindowState.isMinimized = false
-                        miniWindowState.isMinimized = false
+                    SwingUtilities.invokeLater {
+                        isVisible = !isVisible
+                        if (isVisible) {
+                            mainWindowState.isMinimized = false
+                            miniWindowState.isMinimized = false
+                        }
                     }
                 }
             )
