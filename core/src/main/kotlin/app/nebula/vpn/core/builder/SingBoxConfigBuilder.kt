@@ -32,10 +32,11 @@ enum class AutoSelectMode {
 }
 
 /**
- * Builds standard sing-box JSON configuration strictly compliant with sing-box v1.14.x.
- * Supports VLESS/Reality, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard (v1.14 endpoints),
- * SOCKS5, HTTP, multi-node URL-Test/Fallback groups, Clash API, GeoSite/GeoIP SRS rule sets,
- * Galaxy Watch / Wear OS compatibility, and Android/Windows TUN & Mixed inbounds.
+ * Builds standard sing-box JSON configuration strictly compliant with sing-box v1.14.x (tested on v1.14.10)
+ * without deprecated legacy outbounds (uses route rule `action: "reject"` instead of `type: "block"`).
+ * Supports VLESS/Reality, VMess, Trojan, Shadowsocks, Hysteria2 (including port hopping `server_ports`),
+ * TUIC v5, WireGuard (v1.14 endpoints), SOCKS5, HTTP, multi-node URL-Test/Fallback groups, Clash API,
+ * GeoSite/GeoIP SRS rule sets, Galaxy Watch / Wear OS compatibility, and Android/Windows TUN & Mixed inbounds.
  */
 object SingBoxConfigBuilder {
 
@@ -277,10 +278,6 @@ object SingBoxConfigBuilder {
         outboundsOut.add(buildJsonObject {
             put("type", "direct")
             put("tag", "direct")
-        })
-        outboundsOut.add(buildJsonObject {
-            put("type", "block")
-            put("tag", "block")
         })
     }
 
@@ -592,12 +589,6 @@ object SingBoxConfigBuilder {
 
             for (rule in config.customRules.sortedBy { it.priority }) {
                 if (!rule.isEnabled) continue
-                val ruleTarget = when (rule.action) {
-                    RuleAction.DIRECT -> "direct"
-                    RuleAction.BLOCK -> "block"
-                    RuleAction.PROXY -> rule.targetOutbound ?: finalTarget
-                }
-
                 add(buildJsonObject {
                     when (rule.type) {
                         RuleType.DOMAIN -> putJsonArray("domain") { add(JsonPrimitive(rule.value)) }
@@ -613,7 +604,11 @@ object SingBoxConfigBuilder {
                         RuleType.PROCESS_NAME -> putJsonArray("process_name") { add(JsonPrimitive(rule.value)) }
                         RuleType.PROCESS_PATH -> putJsonArray("process_path") { add(JsonPrimitive(rule.value)) }
                     }
-                    put("outbound", ruleTarget)
+                    when (rule.action) {
+                        RuleAction.DIRECT -> put("outbound", "direct")
+                        RuleAction.BLOCK -> put("action", "reject")
+                        RuleAction.PROXY -> put("outbound", rule.targetOutbound ?: finalTarget)
+                    }
                 })
             }
         }
@@ -756,6 +751,25 @@ object SingBoxConfigBuilder {
                         put("host", hostHeader)
                     }
                 }
+                TransportType.HTTP -> {
+                    put("type", "http")
+                    val hosts = transport.host.split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .ifEmpty {
+                            val fallback = sni.ifEmpty { defaultHost }
+                            if (fallback.isNotEmpty()) listOf(fallback) else emptyList()
+                        }
+                    if (hosts.isNotEmpty()) {
+                        putJsonArray("host") {
+                            for (h in hosts) add(JsonPrimitive(h))
+                        }
+                    }
+                    val rawPath = transport.path
+                    if (rawPath.isNotEmpty()) {
+                        put("path", if (rawPath.startsWith("/")) rawPath else "/$rawPath")
+                    }
+                }
                 TransportType.TCP -> {}
             }
         }
@@ -831,8 +845,9 @@ object SingBoxConfigBuilder {
                 put("server_port", profile.port)
                 put("uuid", profile.authSecret)
                 put("packet_encoding", profile.packetEncoding.ifEmpty { "xudp" })
+                val normalizedFlow = normalizeSingBoxFlow(profile.tls.flow)
                 val flowVal = when {
-                    profile.tls.enabled && profile.transport.type == TransportType.TCP && profile.tls.flow.isNotEmpty() -> profile.tls.flow
+                    profile.tls.enabled && profile.transport.type == TransportType.TCP && normalizedFlow != null -> normalizedFlow
                     profile.tls.enabled && profile.transport.type == TransportType.TCP && profile.tls.realityPublicKey.isNotEmpty() -> "xtls-rprx-vision"
                     else -> null
                 }
@@ -876,11 +891,18 @@ object SingBoxConfigBuilder {
                 put("type", "hysteria2")
                 put("tag", tag)
                 put("server", profile.server)
-                put("server_port", profile.port)
+                if (profile.transport.serverPorts.isNotEmpty()) {
+                    putJsonArray("server_ports") {
+                        for (range in profile.transport.serverPorts) add(JsonPrimitive(range))
+                    }
+                } else {
+                    put("server_port", profile.port)
+                }
                 put("password", profile.authSecret)
-                if (profile.obfsPassword.isNotBlank()) {
+                val obfsType = profile.encryption.trim().lowercase()
+                if (profile.obfsPassword.isNotBlank() && obfsType != "none") {
                     putJsonObject("obfs") {
-                        put("type", profile.encryption.ifBlank { "salamander" })
+                        put("type", obfsType.ifBlank { "salamander" })
                         put("password", profile.obfsPassword)
                     }
                 }
@@ -901,7 +923,15 @@ object SingBoxConfigBuilder {
                 }
                 val tlsToUse = if (profile.tls.enabled) profile.tls else profile.tls.copy(enabled = true)
                 put("tls", buildTlsObject(tlsToUse, profile.server, isQuic = true, tlsFragmentEnabled = false))
-                put("congestion_control", "bbr")
+                val cc = profile.transport.congestionControl.trim().lowercase()
+                put("congestion_control", if (cc in setOf("cubic", "new_reno", "bbr")) cc else "bbr")
+                val udpMode = profile.transport.udpRelayMode.trim().lowercase()
+                if (udpMode in setOf("native", "quic")) {
+                    put("udp_relay_mode", udpMode)
+                }
+                if (profile.transport.zeroRttHandshake) {
+                    put("zero_rtt_handshake", true)
+                }
             }
             ProtocolType.SOCKS -> {
                 put("type", "socks")
@@ -934,6 +964,19 @@ object SingBoxConfigBuilder {
                 put("type", "direct")
                 put("tag", tag)
             }
+        }
+    }
+
+    /**
+     * Normalizes Xray/v2rayN VLESS flow values to sing-box compatible values.
+     * Xray's `xtls-rprx-vision-udp443` is not accepted verbatim by sing-box; it maps cleanly to `xtls-rprx-vision`.
+     */
+    internal fun normalizeSingBoxFlow(rawFlow: String): String? {
+        val clean = rawFlow.trim().lowercase()
+        return when {
+            clean.isEmpty() || clean == "none" -> null
+            clean == "xtls-rprx-vision" || clean == "xtls-rprx-vision-udp443" -> "xtls-rprx-vision"
+            else -> null
         }
     }
 }

@@ -94,7 +94,7 @@ class DesktopAppState(
     val workingDir: File = WindowsCoreController.resolveDefaultWorkingDir()
 ) {
     companion object {
-        const val APP_VERSION = "2.0.5"
+        const val APP_VERSION = "2.0.6"
     }
     private val errorHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, _ ->
         lastError = app.nebula.vpn.desktop.i18n.DesktopStrings.get("operation_error", currentLanguage)

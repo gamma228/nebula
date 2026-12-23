@@ -1,6 +1,6 @@
 ; Inno Setup 6 Script for Nebula VPN Windows Desktop Client
 #define MyAppName "Nebula VPN"
-#define MyAppVersion "2.0.5"
+#define MyAppVersion "2.0.6"
 #define MyAppPublisher "Nebula"
 #define MyAppURL "https://github.com/gamma228/nebula"
 #define MyAppExeName "Nebula.exe"

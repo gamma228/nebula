@@ -32,30 +32,32 @@ object XrayJsonParser {
     fun parse(content: String): Result<ParseResult> {
         return try {
             val rootElement = json.parseToJsonElement(content.trim())
-            val outboundsToInspect = mutableListOf<JsonObject>()
+            val outboundsToInspect = mutableListOf<Pair<JsonObject, String?>>()
 
             when (rootElement) {
                 is JsonObject -> {
+                    val rootRemarks = rootElement.str("remarks")?.takeIf { it.isNotBlank() }
                     val outbounds = rootElement["outbounds"]?.jsonArray
                     if (outbounds != null) {
                         for (item in outbounds) {
-                            (item as? JsonObject)?.let { outboundsToInspect.add(it) }
+                            (item as? JsonObject)?.let { outboundsToInspect.add(it to rootRemarks) }
                         }
                     } else if (rootElement.containsKey("protocol")) {
-                        outboundsToInspect.add(rootElement)
+                        outboundsToInspect.add(rootElement to rootRemarks)
                     }
                 }
                 is JsonArray -> {
                     for (item in rootElement) {
                         when (item) {
                             is JsonObject -> {
+                                val itemRemarks = item.str("remarks")?.takeIf { it.isNotBlank() }
                                 val subOutbounds = item["outbounds"]?.jsonArray
                                 if (subOutbounds != null) {
                                     for (subItem in subOutbounds) {
-                                        (subItem as? JsonObject)?.let { outboundsToInspect.add(it) }
+                                        (subItem as? JsonObject)?.let { outboundsToInspect.add(it to itemRemarks) }
                                     }
                                 } else if (item.containsKey("protocol")) {
-                                    outboundsToInspect.add(item)
+                                    outboundsToInspect.add(item to itemRemarks)
                                 }
                             }
                             else -> {}
@@ -74,10 +76,17 @@ object XrayJsonParser {
             var total = 0
 
             val ignoredProtocols = setOf("freedom", "blackhole", "dns", "loopback")
+            val genericTags = setOf("proxy", "out", "outbound", "vless", "vmess", "trojan", "shadowsocks", "socks", "http")
 
-            for (outbound in outboundsToInspect) {
+            for ((outbound, parentRemarks) in outboundsToInspect) {
                 val protocolStr = outbound.str("protocol")?.lowercase() ?: continue
-                val tag = outbound.str("tag") ?: "Xray-${profiles.size + 1}"
+                val rawTag = outbound.str("tag")?.trim().orEmpty()
+                val tag = when {
+                    !parentRemarks.isNullOrBlank() && (rawTag.isEmpty() || rawTag.lowercase() in genericTags) -> parentRemarks
+                    rawTag.isNotEmpty() -> rawTag
+                    !parentRemarks.isNullOrBlank() -> parentRemarks
+                    else -> "Xray-${profiles.size + 1}"
+                }
 
                 if (protocolStr in ignoredProtocols) {
                     continue
@@ -114,6 +123,9 @@ object XrayJsonParser {
             "vmess" -> ProtocolType.VMESS
             "trojan" -> ProtocolType.TROJAN
             "shadowsocks" -> ProtocolType.SHADOWSOCKS
+            "socks", "socks5" -> ProtocolType.SOCKS
+            "http" -> ProtocolType.HTTP
+            "wireguard" -> ProtocolType.WIREGUARD
             else -> return emptyList()
         }
 
@@ -121,33 +133,56 @@ object XrayJsonParser {
         val network = streamSettings?.str("network")?.lowercase() ?: "tcp"
         val security = streamSettings?.str("security")?.lowercase() ?: "none"
 
+        val tcpHeaderObj = streamSettings?.get("tcpSettings")?.jsonObject?.get("header")?.jsonObject
+        val isTcpHttpHeader = network in setOf("tcp", "raw") && tcpHeaderObj?.str("type").equals("http", true)
+
         val transportType = when (network) {
             "ws", "websocket" -> TransportType.WS
             "grpc" -> TransportType.GRPC
             "httpupgrade", "xhttp", "splithttp" -> TransportType.HTTP_UPGRADE
-            else -> TransportType.TCP
+            "http", "h2" -> TransportType.HTTP
+            else -> if (isTcpHttpHeader) TransportType.HTTP else TransportType.TCP
         }
 
         var path = ""
         var hostHeader = ""
         var serviceName = ""
+        var authority = ""
 
         when (transportType) {
             TransportType.WS -> {
                 val wsSettings = streamSettings?.get("wsSettings")?.jsonObject
                 path = wsSettings?.str("path") ?: ""
                 val headers = wsSettings?.get("headers")?.jsonObject
-                hostHeader = headers?.str("Host") ?: headers?.str("host") ?: ""
+                hostHeader = wsSettings?.str("host") ?: headers?.str("Host") ?: headers?.str("host") ?: ""
             }
             TransportType.GRPC -> {
                 val grpcSettings = streamSettings?.get("grpcSettings")?.jsonObject
                 serviceName = grpcSettings?.str("serviceName") ?: ""
+                authority = grpcSettings?.str("authority") ?: ""
             }
             TransportType.HTTP_UPGRADE -> {
                 val huSettings = streamSettings?.get("httpupgradeSettings")?.jsonObject
                     ?: streamSettings?.get("xhttpSettings")?.jsonObject
+                    ?: streamSettings?.get("splithttpSettings")?.jsonObject
                 path = huSettings?.str("path") ?: ""
                 hostHeader = huSettings?.str("host") ?: ""
+            }
+            TransportType.HTTP -> {
+                val httpSettings = streamSettings?.get("httpSettings")?.jsonObject
+                if (httpSettings != null) {
+                    path = httpSettings.str("path") ?: ""
+                    hostHeader = httpSettings["host"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content }?.joinToString(",")
+                        ?: httpSettings.str("host")
+                        ?: ""
+                } else if (isTcpHttpHeader) {
+                    val req = tcpHeaderObj?.get("request")?.jsonObject
+                    path = req?.get("path")?.jsonArray?.firstOrNull()?.jsonPrimitive?.content ?: req?.str("path") ?: "/"
+                    val reqHeaders = req?.get("headers")?.jsonObject
+                    hostHeader = reqHeaders?.get("Host")?.jsonArray?.firstOrNull()?.jsonPrimitive?.content
+                        ?: reqHeaders?.str("Host")
+                        ?: ""
+                }
             }
             TransportType.TCP -> {}
         }
@@ -162,12 +197,14 @@ object XrayJsonParser {
         var utlsFp = "chrome"
         var realityPubKey = ""
         var realityShortId = ""
+        var spiderX = ""
 
         if (isReality) {
             val realityObj = streamSettings?.get("realitySettings")?.jsonObject
             serverName = realityObj?.str("serverName") ?: ""
             realityPubKey = realityObj?.str("publicKey") ?: ""
             realityShortId = realityObj?.str("shortId") ?: ""
+            spiderX = realityObj?.str("spiderX") ?: ""
             utlsFp = realityObj?.str("fingerprint") ?: "chrome"
         } else if (isTls) {
             val tlsObj = streamSettings?.get("tlsSettings")?.jsonObject
@@ -190,7 +227,8 @@ object XrayJsonParser {
                 for (userElem in users) {
                     val user = userElem.jsonObject
                     val uuid = user.str("id") ?: continue
-                    val flow = user.str("flow") ?: ""
+                    val rawFlow = user.str("flow") ?: ""
+                    val flow = if (rawFlow.equals("xtls-rprx-vision-udp443", true)) "xtls-rprx-vision" else rawFlow
                     val encryption = user.str("encryption") ?: if (protocol == ProtocolType.VMESS) "auto" else "none"
 
                     val tlsConfig = TlsConfig(
@@ -201,6 +239,7 @@ object XrayJsonParser {
                         utlsFingerprint = utlsFp,
                         realityPublicKey = realityPubKey,
                         realityShortId = realityShortId,
+                        spiderX = spiderX,
                         flow = flow
                     )
 
@@ -208,7 +247,8 @@ object XrayJsonParser {
                         type = transportType,
                         path = path,
                         host = hostHeader,
-                        serviceName = serviceName
+                        serviceName = serviceName,
+                        authority = authority
                     )
 
                     result.add(
@@ -283,6 +323,57 @@ object XrayJsonParser {
                     )
                 )
             }
+        } else if (protocol == ProtocolType.SOCKS || protocol == ProtocolType.HTTP) {
+            val servers = settings["servers"]?.jsonArray ?: return emptyList()
+            for (sElem in servers) {
+                val s = sElem.jsonObject
+                val address = s.str("address") ?: continue
+                val port = s.int("port") ?: if (protocol == ProtocolType.SOCKS) 1080 else 8080
+                val firstUser = s["users"]?.jsonArray?.firstOrNull()?.jsonObject
+                val user = firstUser?.str("user").orEmpty()
+                val pass = firstUser?.str("pass").orEmpty()
+                val auth = if (user.isNotEmpty() || pass.isNotEmpty()) "$user:$pass" else ""
+                result.add(
+                    ProxyProfile(
+                        id = UUID.randomUUID().toString(),
+                        name = tag,
+                        protocol = protocol,
+                        server = address,
+                        port = port,
+                        authSecret = auth,
+                        tls = TlsConfig(enabled = isTls, serverName = serverName.ifBlank { address }, insecure = insecure)
+                    )
+                )
+            }
+        } else if (protocol == ProtocolType.WIREGUARD) {
+            val secretKey = settings.str("secretKey") ?: return emptyList()
+            val localAddresses = settings["address"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content }
+                ?.takeIf { it.isNotEmpty() } ?: listOf("10.0.0.2/32")
+            val reserved = settings["reserved"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content.toIntOrNull() } ?: emptyList()
+            val mtu = settings.int("mtu") ?: 1280
+            val peer = settings["peers"]?.jsonArray?.firstOrNull()?.jsonObject ?: return emptyList()
+            val endpoint = peer.str("endpoint") ?: return emptyList()
+            val epHost = if (endpoint.startsWith("[")) endpoint.substringAfter("[").substringBefore("]") else endpoint.substringBeforeLast(":")
+            val epPort = endpoint.substringAfterLast(":").toIntOrNull() ?: 51820
+            val peerPub = peer.str("publicKey") ?: ""
+            val psk = peer.str("preSharedKey") ?: ""
+            result.add(
+                ProxyProfile(
+                    id = UUID.randomUUID().toString(),
+                    name = tag,
+                    protocol = ProtocolType.WIREGUARD,
+                    server = epHost,
+                    port = epPort,
+                    authSecret = secretKey,
+                    wireGuard = app.nebula.vpn.core.model.WireGuardConfig(
+                        localAddresses = localAddresses,
+                        peerPublicKey = peerPub,
+                        preSharedKey = psk,
+                        reserved = reserved,
+                        mtu = mtu
+                    )
+                )
+            )
         }
 
         return result

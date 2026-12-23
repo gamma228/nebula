@@ -20,7 +20,8 @@ enum class TransportType {
     TCP,
     WS,
     GRPC,
-    HTTP_UPGRADE
+    HTTP_UPGRADE,
+    HTTP
 }
 
 @Serializable
@@ -43,7 +44,11 @@ data class TransportConfig(
     val host: String = "",
     val serviceName: String = "",
     val mode: String = "gun",
-    val authority: String = ""
+    val authority: String = "",
+    val serverPorts: List<String> = emptyList(),
+    val congestionControl: String = "",
+    val udpRelayMode: String = "",
+    val zeroRttHandshake: Boolean = false
 )
 
 @Serializable
@@ -94,6 +99,7 @@ data class ProxyProfile(
                     TransportType.WS -> "ws"
                     TransportType.GRPC -> "grpc"
                     TransportType.HTTP_UPGRADE -> "httpupgrade"
+                    TransportType.HTTP -> "http"
                     TransportType.TCP -> "tcp"
                 }
                 params.add("type=$transportStr")
@@ -112,7 +118,7 @@ data class ProxyProfile(
                 } else {
                     params.add("security=none")
                 }
-                if (transport.type == TransportType.WS || transport.type == TransportType.HTTP_UPGRADE) {
+                if (transport.type == TransportType.WS || transport.type == TransportType.HTTP_UPGRADE || transport.type == TransportType.HTTP) {
                     if (transport.path.isNotEmpty()) params.add("path=${java.net.URLEncoder.encode(transport.path, "UTF-8")}")
                     if (transport.host.isNotEmpty()) params.add("host=${transport.host}")
                 } else if (transport.type == TransportType.GRPC) {
@@ -148,13 +154,19 @@ data class ProxyProfile(
                     params.add("obfs=salamander")
                     params.add("obfs-password=${java.net.URLEncoder.encode(obfsPassword, "UTF-8")}")
                 }
+                if (transport.serverPorts.isNotEmpty()) {
+                    params.add("mport=${transport.serverPorts.joinToString(",") { it.replace(':', '-') }}")
+                }
                 val query = if (params.isNotEmpty()) "?${params.joinToString("&")}" else ""
                 "hy2://$authSecret@$server:$port$query#$encodedName"
             }
             ProtocolType.TUIC -> {
                 val params = mutableListOf<String>()
                 if (tls.serverName.isNotEmpty()) params.add("sni=${tls.serverName}")
-                params.add("alpn=h3")
+                params.add("alpn=${tls.alpn.ifEmpty { listOf("h3") }.joinToString(",")}")
+                if (transport.congestionControl.isNotEmpty()) params.add("congestion_control=${transport.congestionControl}")
+                if (transport.udpRelayMode.isNotEmpty()) params.add("udp_relay_mode=${transport.udpRelayMode}")
+                if (transport.zeroRttHandshake) params.add("reduce_rtt=1")
                 "tuic://$authSecret@$server:$port?${params.joinToString("&")}#$encodedName"
             }
             ProtocolType.WIREGUARD -> {

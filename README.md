@@ -1,39 +1,59 @@
-# Nebula v2.0.5 — Кроссплатформенный прокси- и VPN-клиент (Android и Windows)
+# Nebula v2.0.6 — Кроссплатформенный прокси- и VPN-клиент (Android и Windows)
 
-**Nebula** — открытый, быстрый и ориентированный на приватность прокси- и VPN-клиент для **Android** и **Windows**, написанный полностью на **Kotlin** с использованием **Jetpack Compose**, **Compose Multiplatform** и официального ядра [sing-box](https://github.com/SagerNet/sing-box) (`libbox` v1.14.4).
+**Nebula** — открытый, быстрый и ориентированный на приватность прокси- и VPN-клиент для **Android** и **Windows**, написанный полностью на **Kotlin** с использованием **Jetpack Compose**, **Compose Multiplatform** и официального ядра [sing-box](https://github.com/SagerNet/sing-box) (`libbox` **v1.14.10**).
 
-Nebula v2.0.5 добавляет **автоматическое обновление из GitHub Releases** на обеих платформах (с точным подбором ABI на Android и Setup/Portable на Windows, проверкой SHA-256 и аккуратной верхней плашкой), **глубокую оптимизацию энергопотребления Android** (фон + 120Hz OLED), а также включает флагманский **редизайн Android (Polaris / Material 3)**, **Студию кнопок и стикеров**, **умный импорт обхода приложений** и **Windows Desktop** с нативной защитой сети (`WindowsNetworkGuard` + `Repair-Internet.bat`).
+Nebula v2.0.6 обновляет сетевое ядро **sing-box до стабильного v1.14.10** на обеих платформах (с уменьшенным размером Android-библиотек `libbox.aar`), полностью очищает генератор конфигов от `deprecated`-полей и значительно усиливает встроенный конвертер Xray/v2rayN/Happ-подписок (`vless://`, `hy2://`, `tuic://`, `ss://`, JSON-массивы).
 
 ---
 
-## Скачать (`v2.0.5` — актуальный релиз)
+## Скачать (`v2.0.6` — актуальный релиз)
 
-Готовые установочные пакеты и подписанные APK доступны на странице [GitHub Releases (`v2.0.5`)](https://github.com/gamma228/nebula/releases/tag/v2.0.5):
+Готовые установочные пакеты и подписанные APK доступны на странице [GitHub Releases (`v2.0.6`)](https://github.com/gamma228/nebula/releases/tag/v2.0.6):
 
 ### Android (8.0+ / API 26–35, включая Android 15–17 и Samsung One UI)
 | Файл | Архитектура / Назначение | Примечание |
 |---|---|---|
-| `Nebula-2.0.5-arm64-v8a.apk` | 64-bit ARM (`arm64-v8a`) | **Рекомендуется** для современных смартфонов (Samsung S25 Ultra, Pixel, Xiaomi и др.) |
-| `Nebula-2.0.5-armeabi-v7a.apk` | 32-bit ARM (`armeabi-v7a`) | Для старых 32-разрядных ARM-устройств |
-| `Nebula-2.0.5-x86_64.apk` | 64-bit x86 (`x86_64`) | Для эмуляторов Android и устройств x86_64 |
-| `Nebula-2.0.5-universal.apk` | Универсальный APK | Все архитектуры в одном файле |
+| `Nebula-2.0.6-arm64-v8a.apk` | 64-bit ARM (`arm64-v8a`) | **Рекомендуется** для современных смартфонов (Samsung S25 Ultra, Pixel, Xiaomi и др.) |
+| `Nebula-2.0.6-armeabi-v7a.apk` | 32-bit ARM (`armeabi-v7a`) | Для старых 32-разрядных ARM-устройств |
+| `Nebula-2.0.6-x86_64.apk` | 64-bit x86 (`x86_64`) | Для эмуляторов Android и устройств x86_64 |
+| `Nebula-2.0.6-universal.apk` | Универсальный APK | Все архитектуры в одном файле |
 
 ### Windows (Windows 10 1809+ / 11 x64)
 | Файл | Тип | Примечание |
 |---|---|---|
-| `Nebula-Setup-2.0.5.exe` | Установщик Inno Setup | **Рекомендуется** (включает JRE, `sing-box.exe`, `wintun.dll`, `guard`, `Repair-Internet.bat` и автообновление) |
-| `Nebula-Portable-2.0.5.zip` | Портативный ZIP-архив | Распакуйте в любую папку и запускайте `Nebula.exe` без установки (поддерживает автообновление) |
+| `Nebula-Setup-2.0.6.exe` | Установщик Inno Setup | **Рекомендуется** (включает JRE, `sing-box.exe v1.14.10`, `wintun.dll`, `guard`, `Repair-Internet.bat` и автообновление) |
+| `Nebula-Portable-2.0.6.zip` | Портативный ZIP-архив | Распакуйте в любую папку и запускайте `Nebula.exe` без установки (поддерживает автообновление) |
 
-### Проверка контрольных сумм (`SHA256SUMS-v2.0.5.txt`)
+### Проверка контрольных сумм (`SHA256SUMS-v2.0.6.txt`)
 ```powershell
 # PowerShell (Windows)
-Get-FileHash .\Nebula-2.0.5-arm64-v8a.apk -Algorithm SHA256
-Get-FileHash .\Nebula-Setup-2.0.5.exe -Algorithm SHA256
+Get-FileHash .\Nebula-2.0.6-arm64-v8a.apk -Algorithm SHA256
+Get-FileHash .\Nebula-Setup-2.0.6.exe -Algorithm SHA256
 ```
 ```bash
 # Linux / macOS / Git Bash
-sha256sum -c SHA256SUMS-v2.0.5.txt
+sha256sum -c SHA256SUMS-v2.0.6.txt
 ```
+
+---
+
+## Что нового в v2.0.6
+
+### Обновление ядра `sing-box` до `v1.14.10` и отказ от deprecated-схемы
+- **Ядро `sing-box v1.14.10` на Android и Windows:**
+  - Обновлён `desktop/resources/windows-x64/sing-box.exe` до официального релиза `v1.14.10` (обновлён эталонный SHA-256 в `SingBoxBinaryVerifier`).
+  - Пересобран Android `libbox.aar` напрямую из `SagerNet/sing-box v1.14.10` (`-s -w -trimpath`, `arm64-v8a`, `armeabi-v7a`, `x86_64`) — размер ядра снизился со **119 МБ до 65 МБ**, а Android APK стали заметно легче.
+- **Чистый генератор конфигов `SingBoxConfigBuilder` без deprecated-полей:**
+  - Полностью удалён устаревший outbound `type: "block"`; правила блокировки (`RuleAction.BLOCK`) теперь используют современное действие маршрутизации `"action": "reject"`.
+  - Автоматические тесты прогоняют сгенерированные конфиги через реальный `sing-box v1.14.10 check` и гарантируют **0 ошибок и 0 предупреждений `deprecated`**.
+
+### Улучшенный конвертер Xray / v2rayN / Happ / Hiddify подписок
+- **VLESS `flow=xtls-rprx-vision-udp443` → `xtls-rprx-vision`:** автоматическая нормализация Xray-специфичных значений `flow` (раньше `sing-box` отклонял такие узлы).
+- **Транспорт HTTP / H2 / TCP+HTTP-обфускация (`TransportType.HTTP`):** полноценная поддержка Xray `type=http`, `type=h2` и `type=tcp&headerType=http` в `LinkParser`, `XrayJsonParser`, `SingBoxJsonParser` и `SingBoxConfigBuilder`.
+- **Shadowsocks SIP002 (`?plugin=...`):** исправлен баг сброса нестандартного порта на `8388` при наличии query-параметров (`?plugin=obfs-local...`) или завершающего `/`.
+- **Hysteria 2:** добавлена поддержка port hopping (`mport` → `server_ports`), `pinSHA256`, корректная обработка `obfs=none` и валидация `host:port`.
+- **TUIC v5:** добавлена поддержка `congestion_control` (`bbr`/`cubic`/`new_reno`), `udp_relay_mode` (`native`/`quic`), `reduce_rtt` (`zero_rtt_handshake`) и `disable_sni`.
+- **Xray JSON-массивы и заголовки подписок:** `SubscriptionDecoder` теперь распознаёт JSON-массивы конфигов (`[{"remarks": "...", "outbounds": [...]}]`), сохраняет реальные имена серверов из `remarks` вместо одинакового `"proxy"`, декодирует `profile-title: base64:...` (Marzban / Remnawave / Hiddify / Happ) и поддерживает `# subscription-userinfo:` в теле подписки.
 
 ---
 
@@ -84,7 +104,7 @@ sha256sum -c SHA256SUMS-v2.0.5.txt
 
 ## Основные возможности
 
-### Сетевое ядро и протоколы (`sing-box` v1.14.4)
+### Сетевое ядро и протоколы (`sing-box` v1.14.10)
 - **Протоколы:** **VLESS** (XTLS-Reality, XTLS-Vision, uTLS), **VMess**, **Trojan**, **Shadowsocks** (AEAD / 2022), **Hysteria 2** (с обфускацией Salamander и лимитами полосы), **TUIC v5**, **WireGuard** (через `endpoints` sing-box v1.14), **SOCKS5**, **HTTP/HTTPS**, Direct и Block.
 - **Транспорты и TLS:** TCP, WebSocket (включая кастомный `Host`), gRPC, HTTPUpgrade, XHTTP, настраиваемая TLS-фрагментация и режимы автовыбора (`Single` / `URL-Test` / `Fallback`).
 - **Android:** официальный gomobile `libbox.aar`, `VpnService.Builder`, поддержка Always-On VPN, постоянное уведомление со скоростью, плитка быстрых настроек (`VpnTileService`) и **виджет на рабочий стол** (`NebulaVpnWidgetProvider`).

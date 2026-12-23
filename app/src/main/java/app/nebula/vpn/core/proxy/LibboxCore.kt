@@ -487,6 +487,8 @@ class LibboxCore(
 
             override fun cancelNotification(tag: String?, id: Int) {}
 
+            override fun underAppStore(): Boolean = false
+
             override fun checkPlatformShell() {}
 
             override fun clearDNSCache() {}

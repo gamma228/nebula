@@ -175,7 +175,7 @@ fun NodeEditorDialog(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
-                    } else if (transportType == TransportType.WS || transportType == TransportType.HTTP_UPGRADE) {
+                    } else if (transportType == TransportType.WS || transportType == TransportType.HTTP_UPGRADE || transportType == TransportType.HTTP) {
                         NebulaTextField(
                             value = path,
                             onValueChange = { path = it },

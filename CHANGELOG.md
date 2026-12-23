@@ -6,6 +6,21 @@
 
 ---
 
+## [2.0.6] - 2026-12-23
+
+### Обновлено ядро (`sing-box` v1.14.4 → v1.14.10)
+- **Windows:** обновлён встроенный `sing-box.exe` до официального релиза `v1.14.10` (обновлён SHA-256 в `SingBoxBinaryVerifier`).
+- **Android:** собран свежий `libbox.aar` напрямую из `SagerNet/sing-box v1.14.10` (`-s -w -trimpath`, `arm64-v8a`, `armeabi-v7a`, `x86_64`), размер AAR сокращён со 119 МБ до 65 МБ; обновлена реализация `PlatformInterface.underAppStore()` в `LibboxCore.kt`.
+
+### Исправлено и улучшено (генератор конфигов и парсер Xray/v2rayN)
+- **Отказ от deprecated-полей sing-box:** удалён устаревший outbound `type: "block"`, правила `RuleAction.BLOCK` генерируют современное действие `"action": "reject"`. Автотесты `CoreConfigAndCompatibilityRegressionTest` проверяют отсутствие предупреждений `deprecated` в выводе реального `sing-box v1.14.10 check`.
+- **VLESS / VMess / Trojan:** нормализация Xray `flow=xtls-rprx-vision-udp443` → `xtls-rprx-vision`, добавлен `TransportType.HTTP` для Xray `type=http`, `type=h2` и `type=tcp&headerType=http`, поддержка `fp` в `vmess://`.
+- **Shadowsocks SIP002:** исправлена потеря порта при наличии `?plugin=...` или `/` после `host:port`.
+- **Hysteria 2 & TUIC v5:** поддержка port hopping (`mport` → `server_ports`), `pinSHA256`, `obfs=none`, валидация `host:port`, а также TUIC `congestion_control`, `udp_relay_mode`, `reduce_rtt` (`zero_rtt_handshake`) и `disable_sni`.
+- **Подписки Xray/v2rayN/Marzban/Happ:** `SubscriptionDecoder` теперь парсит JSON-массивы конфигов (`[...]`), извлекает имена серверов из `remarks`, декодирует `profile-title: base64:...`, читает `# subscription-userinfo:` из комментариев и снимает UTF-8 BOM.
+
+---
+
 ## [2.0.5] - 2026-12-23
 
 ### Добавлено (Android и Windows Desktop)

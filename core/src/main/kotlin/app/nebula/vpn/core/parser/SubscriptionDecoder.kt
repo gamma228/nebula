@@ -23,7 +23,7 @@ object SubscriptionDecoder {
         rawBody: String,
         headers: Map<String, String> = emptyMap()
     ): Result<SubscriptionResult> {
-        val trimmed = rawBody.trim()
+        val trimmed = rawBody.trimStart('\uFEFF').trim()
 
         // 0. Detect HTML error/landing pages
         if (isHtml(trimmed)) {
@@ -52,8 +52,10 @@ object SubscriptionDecoder {
             }
         }
 
-        // 2. Check sing-box JSON
-        if (trimmed.startsWith("{") && (trimmed.contains("\"outbounds\"") || trimmed.contains("\"inbounds\"") || trimmed.contains("\"endpoints\""))) {
+        // 2. Check sing-box JSON (object or array)
+        if ((trimmed.startsWith("{") || trimmed.startsWith("[")) &&
+            (trimmed.contains("\"outbounds\"") || trimmed.contains("\"inbounds\"") || trimmed.contains("\"endpoints\"") || trimmed.contains("\"server_port\""))
+        ) {
             when (val sbResult = SingBoxJsonParser.parse(trimmed)) {
                 is Result.Success -> {
                     if (sbResult.data.profiles.isNotEmpty()) {
@@ -74,8 +76,10 @@ object SubscriptionDecoder {
             }
         }
 
-        // 3. Check Xray / V2Ray JSON
-        if (trimmed.startsWith("{") && (trimmed.contains("\"outbounds\"") || trimmed.contains("\"routing\""))) {
+        // 3. Check Xray / V2Ray JSON (single object OR array of configs with remarks, e.g. v2rayN/Happ/3x-ui)
+        if ((trimmed.startsWith("{") || trimmed.startsWith("[")) &&
+            (trimmed.contains("\"outbounds\"") || trimmed.contains("\"routing\"") || trimmed.contains("\"protocol\""))
+        ) {
             when (val xrayResult = XrayJsonParser.parse(trimmed)) {
                 is Result.Success -> {
                     if (xrayResult.data.profiles.isNotEmpty()) {
@@ -123,14 +127,14 @@ object SubscriptionDecoder {
 
         // Check if decoded base64 was actually JSON or YAML
         if (decodedText != trimmed) {
-            val decodedTrimmed = decodedText.trim()
+            val decodedTrimmed = decodedText.trimStart('\uFEFF').trim()
             if (isHtml(decodedTrimmed)) {
                 return Result.Error(SubscriptionException.HtmlWebPage(decodedTrimmed.take(200)))
             }
             if (decodedTrimmed.startsWith("proxies:") || decodedTrimmed.contains("\nproxies:")) {
                 return decode(decodedTrimmed, headers)
             }
-            if (decodedTrimmed.startsWith("{")) {
+            if (decodedTrimmed.startsWith("{") || decodedTrimmed.startsWith("[")) {
                 val subResult = decode(decodedTrimmed, headers)
                 if (subResult is Result.Success) return subResult
             }
@@ -139,10 +143,17 @@ object SubscriptionDecoder {
         // Parse line-by-line
         val profiles = mutableListOf<ProxyProfile>()
         var titleFromComment: String? = null
+        var userInfoFromComment: String? = null
         for (line in decodedText.lines()) {
             val candidate = line.trim()
-            if (candidate.startsWith("# profile-title:", ignoreCase = true)) {
-                titleFromComment = candidate.substringAfter(":").trim()
+            if (candidate.startsWith("#profile-title:", ignoreCase = true) ||
+                candidate.startsWith("# profile-title:", ignoreCase = true)
+            ) {
+                titleFromComment = decodeProfileTitle(candidate.substringAfter(":").trim())
+            } else if (candidate.startsWith("#subscription-userinfo:", ignoreCase = true) ||
+                candidate.startsWith("# subscription-userinfo:", ignoreCase = true)
+            ) {
+                userInfoFromComment = candidate.substringAfter(":").trim()
             } else if (candidate.isNotEmpty() && !candidate.startsWith("#")) {
                 val parsed = LinkParser.parse(candidate)
                 if (parsed is Result.Success) {
@@ -155,7 +166,12 @@ object SubscriptionDecoder {
             return Result.Error(SubscriptionException.EmptySubscription())
         }
 
-        val metadata = parseHeaders(headers)
+        val effectiveHeaders = if (userInfoFromComment != null && headers.keys.none { it.equals("subscription-userinfo", true) }) {
+            headers + ("subscription-userinfo" to userInfoFromComment)
+        } else {
+            headers
+        }
+        val metadata = parseHeaders(effectiveHeaders)
         return Result.Success(
             SubscriptionResult(
                 profiles = profiles,
@@ -193,7 +209,7 @@ object SubscriptionDecoder {
 
         for ((key, value) in headers) {
             when (key.lowercase()) {
-                "profile-title" -> title = value
+                "profile-title" -> title = decodeProfileTitle(value)
                 "subscription-userinfo" -> {
                     val pairs = value.split(";")
                     for (pair in pairs) {
@@ -214,6 +230,16 @@ object SubscriptionDecoder {
         }
 
         return ParsedMetadata(title, upload, download, total, expire)
+    }
+
+    internal fun decodeProfileTitle(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("base64:", ignoreCase = true)) {
+            val payload = trimmed.substringAfter(":").trim()
+            val decoded = tryDecodeBase64(payload)?.trim()
+            if (!decoded.isNullOrBlank()) return decoded
+        }
+        return trimmed
     }
 
     private fun tryDecodeBase64(input: String): String? {

@@ -197,24 +197,44 @@ object SingBoxJsonParser {
             "ws", "websocket" -> TransportType.WS
             "grpc" -> TransportType.GRPC
             "httpupgrade", "xhttp", "splithttp" -> TransportType.HTTP_UPGRADE
+            "http" -> TransportType.HTTP
             else -> TransportType.TCP
         }
 
         val path = transportObj?.str("path") ?: ""
         val headersObj = transportObj?.get("headers")?.jsonObject
-        val hostHeader = headersObj?.str("Host") ?: headersObj?.str("host") ?: ""
+        val hostHeader = headersObj?.str("Host")
+            ?: headersObj?.str("host")
+            ?: (transportObj?.get("host") as? JsonArray)?.mapNotNull { it.jsonPrimitive.content }?.joinToString(",")
+            ?: transportObj?.str("host")
+            ?: ""
         val serviceName = transportObj?.str("service_name") ?: ""
+        val serverPorts = obj["server_ports"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content } ?: emptyList()
+        val congestionControl = obj.str("congestion_control") ?: ""
+        val udpRelayMode = obj.str("udp_relay_mode") ?: ""
+        val zeroRtt = obj.bool("zero_rtt_handshake")
 
         val transportConfig = TransportConfig(
             type = transportType,
             path = path,
             host = hostHeader,
-            serviceName = serviceName
+            serviceName = serviceName,
+            serverPorts = serverPorts,
+            congestionControl = congestionControl,
+            udpRelayMode = udpRelayMode,
+            zeroRttHandshake = zeroRtt
         )
+
+        val obfsObj = obj["obfs"]?.jsonObject
+        val obfsType = obfsObj?.str("type") ?: ""
+        val obfsPassword = obfsObj?.str("password") ?: ""
+        val upMbps = obj.int("up_mbps") ?: 0
+        val downMbps = obj.int("down_mbps") ?: 0
 
         val encryption = when (protocol) {
             ProtocolType.VMESS -> obj.str("security") ?: "auto"
             ProtocolType.SHADOWSOCKS -> obj.str("method") ?: "aes-128-gcm"
+            ProtocolType.HYSTERIA2 -> obfsType
             else -> "none"
         }
 
@@ -226,6 +246,9 @@ object SingBoxJsonParser {
             port = port,
             authSecret = authSecret,
             encryption = encryption,
+            obfsPassword = obfsPassword,
+            upMbps = upMbps,
+            downMbps = downMbps,
             tls = tlsConfig,
             transport = transportConfig,
             packetEncoding = packetEncoding

@@ -165,10 +165,11 @@ object LinkParser {
             "spx", "spiderX", "spider_x", "spider-x",
             "fp", "fingerprint", "client-fingerprint", "client_fingerprint", "clientFingerprint",
             "alpn", "insecure", "allowInsecure", "allow_insecure", "allow-insecure", "skip-cert-verify", "skip_cert_verify",
-            "pcs", "pinnedCertificateChainSha256", "peerCertificateSha256",
+            "pcs", "pinSHA256", "pinnedCertificateChainSha256", "peerCertificateSha256",
             "type", "net", "transport", "path", "serviceName", "service_name", "service-name", "servicename", "service",
             "grpc-service-name", "grpc_service_name", "grpcServiceName",
-            "mode", "grpc-mode", "grpc_mode", "authority", "flow", "packetEncoding", "packet_encoding", "packet-encoding", "encryption"
+            "mode", "grpc-mode", "grpc_mode", "authority", "flow", "packetEncoding", "packet_encoding", "packet-encoding",
+            "encryption", "extra", "seed"
         )
         checkUnknownParams(uri, knownKeys, "VLESS")
 
@@ -189,10 +190,13 @@ object LinkParser {
         val insecure = isAllowInsecure(uri)
 
         val typeParam = uri.getQueryParameter("type", "net", "transport") ?: "tcp"
+        val headerType = uri.getQueryParameter("headerType", "headertype", "header-type", "header_type") ?: ""
         val transportType = when (typeParam.lowercase()) {
             "ws" -> TransportType.WS
             "grpc" -> TransportType.GRPC
             "httpupgrade", "xhttp", "splithttp" -> TransportType.HTTP_UPGRADE
+            "http", "h2" -> TransportType.HTTP
+            "tcp", "raw" -> if (headerType.equals("http", true)) TransportType.HTTP else TransportType.TCP
             else -> TransportType.TCP
         }
 
@@ -205,7 +209,6 @@ object LinkParser {
 
         val path = uri.getQueryParameter("path") ?: uri.urlPath
         val hostHeader = uri.getQueryParameter("host", "authority") ?: ""
-        val headerType = uri.getQueryParameter("headerType", "headertype", "header-type", "header_type") ?: ""
 
         val rawServiceName = uri.getQueryParameter(
             "serviceName", "service_name", "service-name", "servicename", "service",
@@ -216,7 +219,7 @@ object LinkParser {
         val mode = uri.getQueryParameter("mode", "grpc-mode", "grpc_mode") ?: "gun"
         val authority = uri.getQueryParameter("authority") ?: hostHeader
 
-        val rawFlow = uri.getQueryParameter("flow") ?: ""
+        val rawFlow = normalizeVlessFlow(uri.getQueryParameter("flow") ?: "")
         val flow = when {
             rawFlow.isNotEmpty() && transportType == TransportType.TCP -> rawFlow
             isReality && transportType == TransportType.TCP -> "xtls-rprx-vision"
@@ -282,10 +285,13 @@ object LinkParser {
         val sni = sanitizeSni(rawSni, host)
         val alpnStr = jsonObj["alpn"]?.jsonPrimitive?.content ?: ""
 
+        val headerType = jsonObj["type"]?.jsonPrimitive?.content ?: ""
         val transportType = when (net.lowercase()) {
             "ws" -> TransportType.WS
             "grpc" -> TransportType.GRPC
             "httpupgrade", "xhttp", "splithttp" -> TransportType.HTTP_UPGRADE
+            "http", "h2" -> TransportType.HTTP
+            "tcp" -> if (headerType.equals("http", true)) TransportType.HTTP else TransportType.TCP
             else -> TransportType.TCP
         }
 
@@ -313,7 +319,7 @@ object LinkParser {
             ?: jsonObj["security"]?.jsonPrimitive?.content?.ifBlank { null }
             ?: "auto"
 
-        val headerType = jsonObj["type"]?.jsonPrimitive?.content ?: ""
+        val utlsFp = jsonObj["fp"]?.jsonPrimitive?.content?.ifBlank { null } ?: "chrome"
 
         val profile = ProxyProfile(
             id = UUID.randomUUID().toString(),
@@ -328,7 +334,8 @@ object LinkParser {
                 enabled = isTls,
                 serverName = sni,
                 insecure = allowInsecure,
-                alpn = alpnList
+                alpn = alpnList,
+                utlsFingerprint = utlsFp
             ),
             transport = TransportConfig(
                 type = transportType,
@@ -369,10 +376,13 @@ object LinkParser {
         val insecure = isAllowInsecure(uri)
 
         val typeParam = uri.getQueryParameter("type", "net", "transport") ?: "tcp"
+        val headerType = uri.getQueryParameter("headerType", "header-type", "headertype") ?: ""
         val transportType = when (typeParam.lowercase()) {
             "ws" -> TransportType.WS
             "grpc" -> TransportType.GRPC
             "httpupgrade", "xhttp", "splithttp" -> TransportType.HTTP_UPGRADE
+            "http", "h2" -> TransportType.HTTP
+            "tcp", "raw" -> if (headerType.equals("http", true)) TransportType.HTTP else TransportType.TCP
             else -> TransportType.TCP
         }
 
@@ -423,19 +433,27 @@ object LinkParser {
     private fun parseShadowsocks(link: String): Result<ProxyProfile> {
         val withoutScheme = link.substring(5).trim()
         val fragment = withoutScheme.substringAfter('#', "")
-        val mainPart = withoutScheme.substringBefore('#')
+        val beforeFragment = withoutScheme.substringBefore('#')
+        // Strip SIP002 query (?plugin=...) before splitting authority/host:port so ports never break.
+        val mainPart = beforeFragment.substringBefore('?')
 
-        val (auth, hostPort) = if (mainPart.contains("@")) {
+        val (auth, rawHostPort) = if (mainPart.contains("@")) {
             val atIndex = mainPart.lastIndexOf('@')
             val authPart = mainPart.substring(0, atIndex)
             val hpPart = mainPart.substring(atIndex + 1)
-            val decodedAuth = if (authPart.contains(":")) authPart else String(decodeBase64Safe(authPart), Charsets.UTF_8)
+            val urlDecodedAuth = try { URLDecoder.decode(authPart, "UTF-8") } catch (_: Exception) { authPart }
+            val decodedAuth = if (urlDecodedAuth.contains(":")) urlDecodedAuth else String(decodeBase64Safe(authPart), Charsets.UTF_8)
             decodedAuth to hpPart
         } else {
-            val decoded = String(decodeBase64Safe(mainPart), Charsets.UTF_8)
+            val decoded = String(decodeBase64Safe(mainPart.trimEnd('/')), Charsets.UTF_8)
             val atIndex = decoded.lastIndexOf('@')
-            decoded.substring(0, atIndex) to decoded.substring(atIndex + 1)
+            if (atIndex < 0) {
+                return Result.Error(IllegalArgumentException("Invalid Shadowsocks URI: missing '@'"))
+            }
+            decoded.substring(0, atIndex) to decoded.substring(atIndex + 1).substringBefore('?')
         }
+
+        val hostPort = rawHostPort.substringBefore('/').trim()
 
         val (method, password) = if (auth.contains(":")) {
             auth.substringBefore(':') to auth.substringAfter(':')
@@ -481,6 +499,9 @@ object LinkParser {
         val password = uri.userInfo
         val host = uri.host
         val port = if (uri.port > 0) uri.port else 443
+        if (host.isBlank() || port !in 1..65535) {
+            return Result.Error(IllegalArgumentException("Invalid Hysteria2 server endpoint: host='$host', port=$port"))
+        }
         val name = decodeFragment(uri.fragment, "Hy2-$host:$port")
         val rawSni = uri.getQueryParameter("sni") ?: host
         val sni = sanitizeSni(rawSni, host)
@@ -493,10 +514,12 @@ object LinkParser {
             listOf("h3")
         }
 
-        val obfs = uri.getQueryParameter("obfs") ?: ""
-        val obfsPassword = uri.getQueryParameter("obfs-password", "obfs_password", "obfsPassword") ?: ""
+        val rawObfs = (uri.getQueryParameter("obfs") ?: "").trim()
+        val obfs = if (rawObfs.equals("none", true)) "" else rawObfs
+        val obfsPassword = if (obfs.isEmpty()) "" else (uri.getQueryParameter("obfs-password", "obfs_password", "obfsPassword") ?: "")
         val upMbps = uri.getQueryParameter("upmbps", "up", "up_mbps")?.filter { it.isDigit() }?.toIntOrNull() ?: 0
         val downMbps = uri.getQueryParameter("downmbps", "down", "down_mbps")?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+        val serverPorts = parsePortHoppingRanges(uri.getQueryParameter("mport", "ports", "server_ports"))
 
         val profile = ProxyProfile(
             id = UUID.randomUUID().toString(),
@@ -515,6 +538,9 @@ object LinkParser {
                 insecure = insecure,
                 alpn = alpnList,
                 utlsFingerprint = fp
+            ),
+            transport = TransportConfig(
+                serverPorts = serverPorts
             )
         )
         return Result.Success(profile)
@@ -625,8 +651,9 @@ object LinkParser {
             return Result.Error(IllegalArgumentException("Invalid TUIC server endpoint: host='$host', port=$port"))
         }
         val name = decodeFragment(uri.fragment, "TUIC-$host:$port")
-        val rawSni = uri.getQueryParameter("sni") ?: host
-        val sni = sanitizeSni(rawSni, host)
+        val disableSni = uri.getQueryParameter("disable_sni", "disable-sni")?.let { it == "1" || it.equals("true", true) } ?: false
+        val rawSni = if (disableSni) "" else (uri.getQueryParameter("sni") ?: host)
+        val sni = if (disableSni) "" else sanitizeSni(rawSni, host)
         val alpnParam = uri.getQueryParameter("alpn")
         val alpnList = if (!alpnParam.isNullOrEmpty()) {
             alpnParam.split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -634,6 +661,12 @@ object LinkParser {
             listOf("h3")
         }
         val insecure = isAllowInsecure(uri)
+        val congestionControl = (uri.getQueryParameter("congestion_control", "congestion-control", "cc") ?: "")
+            .trim().lowercase()
+        val udpRelayMode = (uri.getQueryParameter("udp_relay_mode", "udp-relay-mode") ?: "")
+            .trim().lowercase()
+        val zeroRtt = uri.getQueryParameter("reduce_rtt", "reduce-rtt", "zero_rtt_handshake", "zero-rtt-handshake")
+            ?.let { it == "1" || it.equals("true", true) } ?: false
 
         val profile = ProxyProfile(
             id = UUID.randomUUID().toString(),
@@ -647,9 +680,48 @@ object LinkParser {
                 serverName = sni,
                 insecure = insecure,
                 alpn = alpnList
+            ),
+            transport = TransportConfig(
+                congestionControl = congestionControl,
+                udpRelayMode = udpRelayMode,
+                zeroRttHandshake = zeroRtt
             )
         )
         return Result.Success(profile)
+    }
+
+    private fun normalizeVlessFlow(raw: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.equals("xtls-rprx-vision-udp443", ignoreCase = true) -> "xtls-rprx-vision"
+            trimmed.equals("xtls-rprx-vision", ignoreCase = true) -> "xtls-rprx-vision"
+            trimmed.equals("none", ignoreCase = true) -> ""
+            else -> trimmed
+        }
+    }
+
+    private fun parsePortHoppingRanges(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val ranges = mutableListOf<String>()
+        for (token in raw.split(",", ";")) {
+            val clean = token.trim()
+            if (clean.isEmpty()) continue
+            val normalized = clean.replace('-', ':')
+            if (normalized.contains(':')) {
+                val parts = normalized.split(':', limit = 2)
+                val start = parts[0].toIntOrNull()
+                val end = parts[1].toIntOrNull()
+                if (start != null && end != null && start in 1..65535 && end in start..65535) {
+                    ranges.add("$start:$end")
+                }
+            } else {
+                val single = normalized.toIntOrNull()
+                if (single != null && single in 1..65535) {
+                    ranges.add("$single:$single")
+                }
+            }
+        }
+        return ranges
     }
 
     private fun sanitizeSni(rawSni: String?, fallbackHost: String): String {
@@ -673,11 +745,11 @@ object LinkParser {
     private fun isAllowInsecure(uri: SimpleUri): Boolean {
         val keys = listOf(
             "insecure", "allowInsecure", "allow_insecure", "skip-cert-verify",
-            "pcs", "pinnedCertificateChainSha256", "peerCertificateSha256"
+            "pcs", "pinSHA256", "pinnedCertificateChainSha256", "peerCertificateSha256"
         )
         return keys.any { key ->
             val v = uri.getQueryParameter(key)
-            !v.isNullOrEmpty() && (v == "1" || v.equals("true", true) || key in listOf("pcs", "pinnedCertificateChainSha256", "peerCertificateSha256"))
+            !v.isNullOrEmpty() && (v == "1" || v.equals("true", true) || key in listOf("pcs", "pinSHA256", "pinnedCertificateChainSha256", "peerCertificateSha256"))
         }
     }
 
