@@ -24,6 +24,7 @@ import androidx.compose.ui.res.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import app.nebula.vpn.R
+import app.nebula.vpn.core.catalog.CloudButtonItem
 import app.nebula.vpn.core.model.*
 import app.nebula.vpn.ui.components.NebulaConnectControl
 import app.nebula.vpn.ui.phone.*
@@ -42,6 +43,13 @@ internal fun ButtonStudio(library: StudioLibrary, selected: String, shared: Uri?
     val scope = rememberCoroutineScope()
     val c = NebulaTheme.colors
     val t = LocalThemeConfig.current
+    val langCode = remember { Locale.getDefault().language.lowercase() }
+    val cloudManifest by CloudCatalogStore.manifest.collectAsState()
+    val cloudLoading by CloudCatalogStore.isLoading.collectAsState()
+    val cloudDownloading by CloudCatalogStore.downloading.collectAsState()
+    LaunchedEffect(context) {
+        CloudCatalogStore.ensureLoaded(context)
+    }
     val names = stringArrayResource(R.array.button_faces)
     val phases = stringArrayResource(R.array.button_phases).toList()
     val filters = stringArrayResource(R.array.button_filters)
@@ -234,8 +242,40 @@ internal fun ButtonStudio(library: StudioLibrary, selected: String, shared: Uri?
                                 repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
-                        if (tab == 0 || tab == 3) OutlinedButton(onClick = { tab = 4; set(custom()) },
-                            modifier = Modifier.fillMaxWidth()) { Text("+  " + names[Face.CUSTOM.ordinal]) }
+                        if (tab == 0 || tab == 3) {
+                            CloudButtonsSection(
+                                items = cloudManifest?.buttons.orEmpty(),
+                                isLoading = cloudLoading,
+                                downloading = cloudDownloading,
+                                activeId = draft.id,
+                                savedIds = library.saved.map { it.id }.toSet(),
+                                langCode = langCode,
+                                onRefresh = { scope.launch { CloudCatalogStore.ensureLoaded(context, forceRefresh = true) } },
+                                onSelect = { item ->
+                                    if (!working) {
+                                        scope.launch {
+                                            working = true
+                                            CloudCatalogStore.downloadAndStageButton(
+                                                context = context,
+                                                item = item,
+                                                library = library,
+                                                sizeIndex = draft.size,
+                                                langCode = langCode
+                                            ).fold(
+                                                onSuccess = { staged ->
+                                                    set(staged)
+                                                    stage = 2
+                                                },
+                                                onFailure = { failed() }
+                                            )
+                                            working = false
+                                        }
+                                    }
+                                }
+                            )
+                            OutlinedButton(onClick = { tab = 4; set(custom()) },
+                                modifier = Modifier.fillMaxWidth()) { Text("+  " + names[Face.CUSTOM.ordinal]) }
+                        }
                     }
                     if (tab in 3..4) {
                         OutlinedButton(onClick = { pick(0, true) }, modifier = Modifier.fillMaxWidth()) {
@@ -258,7 +298,145 @@ internal fun ButtonStudio(library: StudioLibrary, selected: String, shared: Uri?
                         catch (_: Exception) { failed() }
                         finally { working = false }
                     }
-                }) { Text(stringResource(R.string.button_apply) + "  ·  " + names[draft.face.ordinal]) }
+                }) {
+                val applyLabel = if (draft.face == Face.CUSTOM && draft.name.isNotBlank()) draft.name else names[draft.face.ordinal]
+                Text(stringResource(R.string.button_apply) + "  ·  " + applyLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudButtonsSection(
+    items: List<CloudButtonItem>,
+    isLoading: Boolean,
+    downloading: Map<String, Float>,
+    activeId: String,
+    savedIds: Set<String>,
+    langCode: String,
+    onRefresh: () -> Unit,
+    onSelect: (CloudButtonItem) -> Unit
+) {
+    val c = NebulaTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.CloudDownload, null, tint = c.primary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.button_cloud_title),
+                style = NebulaTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            IconButton(onClick = onRefresh, enabled = !isLoading, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Refresh, stringResource(R.string.button_cloud_refresh), tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            }
+        }
+        if (isLoading && items.isEmpty()) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else if (items.isEmpty()) {
+            Text(
+                text = stringResource(R.string.button_cloud_empty),
+                style = NebulaTheme.typography.bodySmall,
+                color = c.textSecondary
+            )
+        } else {
+            items.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { item ->
+                        val cloudId = "cloud_${item.id}"
+                        val isChosen = activeId == cloudId
+                        val isSaved = cloudId in savedIds
+                        val progress = downloading[cloudId]
+                        val accent = parseColor(item.accentHex, c.primary)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(Polaris.inset)
+                                .background(c.surface)
+                                .border(
+                                    if (isChosen) 2.dp else 1.dp,
+                                    if (isChosen) accent else c.borderSubtle,
+                                    Polaris.inset
+                                )
+                                .clickable(enabled = progress == null) { onSelect(item) }
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(accent.copy(alpha = 0.18f))
+                                        .border(1.dp, accent.copy(alpha = 0.55f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSaved) Icons.Default.AutoAwesome else Icons.Default.CloudDownload,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                if (item.badge.isNotBlank()) {
+                                    Text(
+                                        text = item.badge,
+                                        style = NebulaTheme.typography.labelSmall,
+                                        color = accent,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(accent.copy(alpha = 0.14f))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = item.localizedTitle(langCode),
+                                style = NebulaTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val sub = item.localizedSubtitle(langCode)
+                            if (sub.isNotBlank()) {
+                                Text(
+                                    text = sub,
+                                    style = NebulaTheme.typography.labelSmall,
+                                    color = c.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (progress != null) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                    color = accent
+                                )
+                            } else {
+                                val sizeKb = String.format(Locale.ROOT, "%.1f KB", item.sizeBytes / 1024.0)
+                                Text(
+                                    text = if (isSaved) stringResource(R.string.button_cloud_installed)
+                                    else "${stringResource(R.string.button_cloud_download)} · $sizeKb",
+                                    style = NebulaTheme.typography.labelSmall,
+                                    color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }

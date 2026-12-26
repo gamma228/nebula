@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Arctic Frosted",
+  "mode": "LIGHT",
+  "primary": "#0284C7",
+  "accent": "#6366F1",
+  "scenery": "SNOW",
+  "button": "SQUIRCLE",
+  "direction": "SOFT_MATERIAL",
+  "dim": 0.3,
+  "blur": 0
+}

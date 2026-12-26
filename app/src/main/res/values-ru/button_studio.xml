@@ -16,4 +16,9 @@
     <string-array name="button_filters"><item>Все</item><item>Базовые</item><item>Механика</item><item>Стикеры</item><item>Мои</item></string-array>
     <string-array name="button_sizes"><item>Компактная</item><item>Обычная</item><item>Крупная</item></string-array>
     <string name="button_name">Название кнопки</string>
+    <string name="button_cloud_title">Облачный каталог GitHub</string>
+    <string name="button_cloud_refresh">Обновить каталог</string>
+    <string name="button_cloud_empty">Подключитесь к сети и нажмите обновить для загрузки анимированных кнопок.</string>
+    <string name="button_cloud_download">Скачать ↓</string>
+    <string name="button_cloud_installed">Скачано ✓</string>
 </resources>

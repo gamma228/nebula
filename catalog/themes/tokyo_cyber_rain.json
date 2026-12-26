@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Tokyo Cyber Rain",
+  "mode": "DARK",
+  "primary": "#00E5FF",
+  "accent": "#FF2A85",
+  "scenery": "FLOW",
+  "button": "CLASSIC_ORB",
+  "direction": "AURORA_GLASS",
+  "dim": 0.3,
+  "blur": 0
+}

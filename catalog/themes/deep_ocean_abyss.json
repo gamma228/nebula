@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Deep Ocean Abyss",
+  "mode": "DARK",
+  "primary": "#38BDF8",
+  "accent": "#818CF8",
+  "scenery": "SILK",
+  "button": "CLASSIC_ORB",
+  "direction": "AURORA_GLASS",
+  "dim": 0.3,
+  "blur": 0
+}

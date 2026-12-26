@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Synthwave 1984",
+  "mode": "DARK",
+  "primary": "#E879F9",
+  "accent": "#22D3EE",
+  "scenery": "MESH",
+  "button": "SQUIRCLE",
+  "direction": "AURORA_GLASS",
+  "dim": 0.3,
+  "blur": 0
+}

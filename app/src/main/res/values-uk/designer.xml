@@ -30,6 +30,10 @@
     <string name="design_dim">Затемнення</string>
     <string name="design_blur">Розмиття</string>
     <string name="design_palette">Підібрати колір зі шпалер</string>
+    <string name="design_cloud_title">Хмарні теми GitHub</string>
+    <string name="design_cloud_refresh">Оновити теми</string>
+    <string name="design_cloud_download">GitHub ↓</string>
+    <string name="design_cloud_installed">Завантажена ✓</string>
     <string-array name="design_tabs"><item>Теми</item><item>Мої</item><item>Інтерфейс</item></string-array>
     <string-array name="design_editor"><item>Кольори</item><item>Стиль</item><item>Екран</item></string-array>
     <string-array name="design_styles"><item>Аура</item><item>Коло</item><item>Сквіркл</item><item>Капсула</item><item>Тумблер</item></string-array>

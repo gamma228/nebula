@@ -30,6 +30,10 @@
     <string name="design_dim">背景压暗</string>
     <string name="design_blur">背景模糊</string>
     <string name="design_palette">从壁纸提取配色</string>
+    <string name="design_cloud_title">GitHub 云端主题</string>
+    <string name="design_cloud_refresh">刷新主题</string>
+    <string name="design_cloud_download">GitHub ↓</string>
+    <string name="design_cloud_installed">已下载 ✓</string>
     <string-array name="design_tabs"><item>主题</item><item>我的</item><item>界面</item></string-array>
     <string-array name="design_editor"><item>颜色</item><item>风格</item><item>屏幕</item></string-array>
     <string-array name="design_styles"><item>光环</item><item>圆形</item><item>圆角方</item><item>胶囊</item><item>开关</item></string-array>

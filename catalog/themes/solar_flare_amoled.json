@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Solar Flare AMOLED",
+  "mode": "AMOLED",
+  "primary": "#FF9F1C",
+  "accent": "#FF4D6D",
+  "scenery": "GLOW",
+  "button": "ROUND_BUTTON",
+  "direction": "AURORA_GLASS",
+  "dim": 0.3,
+  "blur": 0
+}

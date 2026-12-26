@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Emerald Matrix",
+  "mode": "AMOLED",
+  "primary": "#00FF87",
+  "accent": "#10B981",
+  "scenery": "MATRIX",
+  "button": "SQUIRCLE",
+  "direction": "CLEAN_MONO",
+  "dim": 0.3,
+  "blur": 0
+}

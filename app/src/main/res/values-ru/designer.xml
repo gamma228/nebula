@@ -30,6 +30,10 @@
     <string name="design_dim">Затемнение</string>
     <string name="design_blur">Размытие</string>
     <string name="design_palette">Подобрать цвет по обоям</string>
+    <string name="design_cloud_title">Облачные темы GitHub</string>
+    <string name="design_cloud_refresh">Обновить темы</string>
+    <string name="design_cloud_download">GitHub ↓</string>
+    <string name="design_cloud_installed">Скачана ✓</string>
     <string-array name="design_tabs"><item>Темы</item><item>Мои</item><item>Интерфейс</item></string-array>
     <string-array name="design_editor"><item>Цвета</item><item>Стиль</item><item>Экран</item></string-array>
     <string-array name="design_styles"><item>Аура</item><item>Круг</item><item>Сквиркл</item><item>Капсула</item><item>Тумблер</item></string-array>

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Nordic Aurora",
+  "mode": "DARK",
+  "primary": "#2DD4BF",
+  "accent": "#38BDF8",
+  "scenery": "SILK",
+  "button": "CLASSIC_ORB",
+  "direction": "AURORA_GLASS",
+  "dim": 0.3,
+  "blur": 0
+}

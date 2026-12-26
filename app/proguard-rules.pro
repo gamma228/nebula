@@ -16,6 +16,11 @@
     *** Companion;
 }
 -keep class app.nebula.vpn.core.update.** { *; }
+-keep,includedescriptorclasses class app.nebula.vpn.core.catalog.**$$serializer { *; }
+-keepclassmembers class app.nebula.vpn.core.catalog.** {
+    *** Companion;
+}
+-keep class app.nebula.vpn.core.catalog.** { *; }
 
 # Appearance / Button Studio serializable models
 -keep,includedescriptorclasses class app.nebula.vpn.ui.appearance.**$$serializer { *; }

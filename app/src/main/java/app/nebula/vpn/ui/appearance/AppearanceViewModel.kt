@@ -223,6 +223,27 @@ class AppearanceViewModel @Inject constructor(
         applyThemeSafely(next)
     }
 
+    fun saveAndApplyCloudTheme(cloudTheme: ThemeConfig) {
+        viewModelScope.launch {
+            val current = activeTheme.value
+            val merged = cloudTheme.copy(
+                backgroundType = BackgroundType.SOLID,
+                backgroundImageUri = null,
+                backgroundAnimated = true,
+                motionMode = "FULL",
+                reduceMotion = false,
+                liteUiMode = false,
+                launcherIconAlias = current.launcherIconAlias,
+                homeModuleVisibility = current.homeModuleVisibility,
+                homeModuleOrder = current.homeModuleOrder,
+                recentColors = current.recentColors,
+                favoriteColors = current.favoriteColors
+            ).clamped()
+            themeRepository.saveCustomTheme(merged.name, merged)
+            applyThemeSafely(merged)
+        }
+    }
+
     fun duplicateSavedTheme(theme: ThemeConfig) {
         viewModelScope.launch {
             val copyId = "saved_${UUID.randomUUID().toString().take(8)}"

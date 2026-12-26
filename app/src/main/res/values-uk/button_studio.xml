@@ -16,4 +16,9 @@
     <string-array name="button_filters"><item>Усі</item><item>Базові</item><item>Механіка</item><item>Стікери</item><item>Мої</item></string-array>
     <string-array name="button_sizes"><item>Мала</item><item>Звичайна</item><item>Велика</item></string-array>
     <string name="button_name">Назва кнопки</string>
+    <string name="button_cloud_title">Хмарний каталог GitHub</string>
+    <string name="button_cloud_refresh">Оновити каталог</string>
+    <string name="button_cloud_empty">Підключіться до мережі та натисніть оновити, щоб завантажити анімовані кнопки.</string>
+    <string name="button_cloud_download">Завантажити ↓</string>
+    <string name="button_cloud_installed">Завантажено ✓</string>
 </resources>

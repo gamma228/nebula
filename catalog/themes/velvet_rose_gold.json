@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Velvet Rose Gold",
+  "mode": "DARK",
+  "primary": "#F59E0B",
+  "accent": "#FB7185",
+  "scenery": "GRADIENT",
+  "button": "ROUND_BUTTON",
+  "direction": "SOFT_MATERIAL",
+  "dim": 0.3,
+  "blur": 0
+}

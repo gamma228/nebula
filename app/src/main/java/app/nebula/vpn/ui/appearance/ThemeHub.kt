@@ -24,7 +24,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import app.nebula.vpn.R
+import app.nebula.vpn.core.catalog.CloudThemeItem
 import app.nebula.vpn.core.model.*
+import java.util.Locale
 import app.nebula.vpn.core.theme.ThemeExchange
 import app.nebula.vpn.ui.components.*
 import app.nebula.vpn.ui.home.RuleLinks
@@ -59,11 +61,16 @@ private fun HubContent(vm: AppearanceViewModel, library: StudioLibrary, buttons:
     val active by vm.activeTheme.collectAsState()
     val saved by vm.savedThemes.collectAsState()
     val appContext = context.applicationContext
+    val langCode = remember { Locale.getDefault().language.lowercase() }
+    val cloudManifest by CloudCatalogStore.manifest.collectAsState()
+    val cloudLoading by CloudCatalogStore.isLoading.collectAsState()
+    val cloudDownloading by CloudCatalogStore.downloading.collectAsState()
     var stars by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(appContext) {
         stars = withContext(Dispatchers.IO) {
             appContext.getSharedPreferences("design", 0).getStringSet("stars", emptySet()).orEmpty().toSet()
         }
+        CloudCatalogStore.ensureLoaded(appContext)
     }
     fun toggleStar(id: String) {
         val next = if (id in stars) stars - id else stars + id
@@ -208,13 +215,31 @@ private fun HubContent(vm: AppearanceViewModel, library: StudioLibrary, buttons:
                                 Catalogue(
                                     builtins = vm.builtinPresets,
                                     saved = saved,
+                                    cloudThemes = cloudManifest?.themes.orEmpty(),
+                                    cloudLoading = cloudLoading,
+                                    cloudDownloading = cloudDownloading,
+                                    langCode = langCode,
                                     stars = stars,
                                     current = active,
                                     favorite = ::toggleStar,
                                     apply = { chosen ->
                                         vm.applyCatalogTheme(chosen)
                                     },
-                                    edit = { begin(it, imported = it.presetId.startsWith("import_"), edit = true) }
+                                    edit = { begin(it, imported = it.presetId.startsWith("import_"), edit = true) },
+                                    refreshCloud = { scope.launch { CloudCatalogStore.ensureLoaded(appContext, forceRefresh = true) } },
+                                    downloadCloudTheme = { item ->
+                                        val already = saved.firstOrNull { it.presetId == "cloud_${item.id}" }
+                                        if (already != null) {
+                                            vm.applyCatalogTheme(already)
+                                        } else {
+                                            scope.launch {
+                                                CloudCatalogStore.downloadAndDecodeTheme(item, active, langCode).fold(
+                                                    onSuccess = { downloaded -> vm.saveAndApplyCloudTheme(downloaded) },
+                                                    onFailure = { fail() }
+                                                )
+                                            }
+                                        }
+                                    }
                                 )
                             } else if (tab == 1) {
                                 Button(onClick = { begin(active.copy(name = newName)) }, modifier = Modifier.fillMaxWidth()) {
@@ -368,11 +393,17 @@ internal fun DesignPreview(t: ThemeConfig, online: Boolean, full: Boolean, activ
 private fun Catalogue(
     builtins: List<ThemeConfig>,
     saved: List<ThemeConfig>,
+    cloudThemes: List<CloudThemeItem>,
+    cloudLoading: Boolean,
+    cloudDownloading: Map<String, Float>,
+    langCode: String,
     stars: Set<String>,
     current: ThemeConfig,
     favorite: (String) -> Unit,
     apply: (ThemeConfig) -> Unit,
-    edit: (ThemeConfig) -> Unit
+    edit: (ThemeConfig) -> Unit,
+    refreshCloud: () -> Unit,
+    downloadCloudTheme: (CloudThemeItem) -> Unit
 ) {
     val c = NebulaTheme.colors
     var query by rememberSaveable { mutableStateOf("") }
@@ -406,13 +437,32 @@ private fun Catalogue(
             })
         }
     }
+    val savedIds = remember(saved) { saved.map { it.presetId }.toSet() }
     val list = (presets + saved).filter {
         (it.name.contains(query.trim(), true) || names[it.scenery.ordinal].contains(query.trim(), true)) && when (filter) {
             1 -> it.presetId in stars
-            2 -> it.presetId.startsWith("import_")
+            2 -> it.presetId.startsWith("import_") || it.presetId.startsWith("cloud_")
             3 -> it.mode == ThemeMode.AMOLED
             4 -> it.mode == ThemeMode.LIGHT
             5 -> it.scenery in listOf(Scenery.SAKURA, Scenery.SNOW, Scenery.SPACE)
+            else -> true
+        }
+    }
+    val filteredCloud = cloudThemes.filter { item ->
+        val cloudId = "cloud_${item.id}"
+        if (cloudId in savedIds && filter == 2) return@filter false // Already shown in local saved list under "Downloaded"
+        val scenery = runCatching { Scenery.valueOf(item.scenery) }.getOrDefault(Scenery.FLOW)
+        val mode = runCatching { ThemeMode.valueOf(item.mode) }.getOrDefault(ThemeMode.DARK)
+        val title = item.localizedTitle(langCode)
+        val sub = item.localizedSubtitle(langCode)
+        val matchesQuery = query.isBlank() || title.contains(query.trim(), true) || sub.contains(query.trim(), true) ||
+            names[scenery.ordinal].contains(query.trim(), true)
+        matchesQuery && when (filter) {
+            1 -> cloudId in stars
+            2 -> false
+            3 -> mode == ThemeMode.AMOLED
+            4 -> mode == ThemeMode.LIGHT
+            5 -> scenery in listOf(Scenery.SAKURA, Scenery.SNOW, Scenery.SPACE)
             else -> true
         }
     }
@@ -422,7 +472,80 @@ private fun Catalogue(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(filters.size) { i -> FilterChip(filter == i, { filter = i }, { Text(filters[i]) }) }
     }
-    if (list.isEmpty()) Text(stringResource(R.string.phone_no_matches))
+    if (filter != 2) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.CloudDownload, null, tint = c.primary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.design_cloud_title), style = NebulaTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = refreshCloud, enabled = !cloudLoading, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Refresh, stringResource(R.string.design_cloud_refresh), tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            }
+        }
+        if (cloudLoading && filteredCloud.isEmpty()) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        } else if (filteredCloud.isNotEmpty()) {
+            filteredCloud.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { item ->
+                        val cloudId = "cloud_${item.id}"
+                        val mode = runCatching { ThemeMode.valueOf(item.mode) }.getOrDefault(ThemeMode.DARK)
+                        val scenery = runCatching { Scenery.valueOf(item.scenery) }.getOrDefault(Scenery.FLOW)
+                        val base = if (mode == ThemeMode.LIGHT) Color(0xfff3f5fa) else parseColor(item.backgroundHex, Color(0xff070b12))
+                        val color = parseColor(item.primaryHex, c.primary)
+                        val accent = parseColor(item.accentHex, color)
+                        val marked = cloudId in stars
+                        val isSaved = cloudId in savedIds
+                        val isActive = current.presetId == cloudId
+                        val progress = cloudDownloading[cloudId]
+                        Column(
+                            Modifier.weight(1f)
+                                .clip(Polaris.panel)
+                                .background(c.surface)
+                                .border(if (isActive) 2.dp else 1.dp, if (isActive) color else c.borderSubtle, Polaris.panel)
+                                .clickable(enabled = progress == null) { downloadCloudTheme(item) }
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(100.dp).background(base)) {
+                                CompositionLocalProvider(LocalNebulaColors provides c.copy(
+                                    primary = color,
+                                    connConnected = color,
+                                    accent = accent,
+                                    isAmoled = mode == ThemeMode.AMOLED,
+                                    isDark = mode != ThemeMode.LIGHT
+                                )) {
+                                    PolarisSky(Phase.Online, false, Modifier.fillMaxSize(), scenery)
+                                }
+                                Box(Modifier.align(Alignment.Center).size(48.dp).border(1.dp, color, CircleShape)
+                                    .padding(5.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(if (isSaved) Icons.Default.PowerSettingsNew else Icons.Default.CloudDownload,
+                                        null, tint = Polaris.onAccent(color))
+                                }
+                                IconButton({ favorite(cloudId) }, Modifier.align(Alignment.TopEnd)) {
+                                    Icon(if (marked) Icons.Default.Star else Icons.Default.StarBorder, filters[1],
+                                        tint = Polaris.ink(base, if (marked) c.statusWarning else c.textSecondary))
+                                }
+                            }
+                            Column(Modifier.padding(12.dp)) {
+                                Text(item.localizedTitle(langCode), style = NebulaTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.localizedSubtitle(langCode).ifBlank { names[scenery.ordinal] },
+                                    color = c.textSecondary, style = NebulaTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (progress != null) {
+                                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), color = color)
+                                } else {
+                                    Text(
+                                        text = stringResource(if (isSaved) R.string.design_cloud_installed else R.string.design_cloud_download),
+                                        style = NebulaTheme.typography.labelSmall,
+                                        color = color
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+    if (list.isEmpty() && filteredCloud.isEmpty()) Text(stringResource(R.string.phone_no_matches))
     list.chunked(2).forEach { pair ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             pair.forEach { t ->

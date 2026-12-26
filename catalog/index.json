@@ -1,0 +1,452 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-26",
+  "buttons": [
+    {
+      "id": "groove_buddy",
+      "title": {
+        "ru": "Весёлый Танцор",
+        "en": "Groove Buddy",
+        "uk": "Веселий Танцюрист",
+        "zh": "律动小伙伴",
+        "de": "Groove-Kumpel"
+      },
+      "subtitle": {
+        "ru": "Сидит → Оборачивается → Танцует",
+        "en": "Sits → Turns around → Dances",
+        "uk": "Сидить → Обертається → Танцює",
+        "zh": "坐着 → 转身 → 跳舞",
+        "de": "Sitzt → Dreht sich → Tanzt"
+      },
+      "category": "character",
+      "badge": "HIT",
+      "accentHex": "#38BDF8",
+      "downloadPath": "buttons/groove_buddy.zip",
+      "sizeBytes": 4900,
+      "sha256": "4b67653ed20cbf318e79f9b82f2cb5113b1dff94989dcf5fd19aaec500c8569d"
+    },
+    {
+      "id": "cyber_duck",
+      "title": {
+        "ru": "Кибер-Утка",
+        "en": "Cyber Duck",
+        "uk": "Кібер-Качка",
+        "zh": "赛博小鸭",
+        "de": "Cyber-Ente"
+      },
+      "subtitle": {
+        "ru": "Дремлет → Машет → В очках",
+        "en": "Chills → Flaps → Sunglasses",
+        "uk": "Дрімає → Махає → В окулярах",
+        "zh": "发呆 → 扑腾 → 墨镜舞",
+        "de": "Chillt → Flattert → Sonnenbrille"
+      },
+      "category": "character",
+      "badge": "TG",
+      "accentHex": "#FACC15",
+      "downloadPath": "buttons/cyber_duck.zip",
+      "sizeBytes": 4719,
+      "sha256": "b21bf44eec72dfbb8b67040d0fcec2b70d7042b356e1f304ebcf94ba007e282c"
+    },
+    {
+      "id": "astro_cat",
+      "title": {
+        "ru": "Космо-Кот",
+        "en": "Astro Cat",
+        "uk": "Космо-Кіт",
+        "zh": "太空萌猫",
+        "de": "Astro-Katze"
+      },
+      "subtitle": {
+        "ru": "Виляет хвостом → Искры → Пляшет",
+        "en": "Wags tail → Sparks → Grooves",
+        "uk": "Махає хвостом → Іскри → Танцює",
+        "zh": "摇尾巴 → 星光 → 摇摆舞",
+        "de": "Wedelt → Funken → Tanzt"
+      },
+      "category": "character",
+      "badge": "NEW",
+      "accentHex": "#A78BFA",
+      "downloadPath": "buttons/astro_cat.zip",
+      "sizeBytes": 5117,
+      "sha256": "b7a81ab44e12067b9dbdaae49afa26723c256c7e4aa0ce888f599a233383094c"
+    },
+    {
+      "id": "chill_capybara",
+      "title": {
+        "ru": "Чилл Капибара",
+        "en": "Chill Capybara",
+        "uk": "Чіл Капібара",
+        "zh": "佛系水豚",
+        "de": "Chill-Capybara"
+      },
+      "subtitle": {
+        "ru": "С мандаринкой → Вертится → В наушниках",
+        "en": "Tangerine → Turns → Headphones",
+        "uk": "З мандаринкою → Крутиться → У навушниках",
+        "zh": "顶橘子 → 转身 → 戴耳机",
+        "de": "Mandarine → Dreht → Kopfhörer"
+      },
+      "category": "character",
+      "badge": "MEME",
+      "accentHex": "#F97316",
+      "downloadPath": "buttons/chill_capybara.zip",
+      "sizeBytes": 5430,
+      "sha256": "a445f1667b622c7c4eadea5812f57720cb50d910a05c093578ffbe58b350c2a1"
+    },
+    {
+      "id": "cozy_frog",
+      "title": {
+        "ru": "Король-Лягуш",
+        "en": "Cozy Frog",
+        "uk": "Король-Жабка",
+        "zh": "皇冠青蛙",
+        "de": "Froschkönig"
+      },
+      "subtitle": {
+        "ru": "Моргает → Прыгает → В короне",
+        "en": "Blinks → Hops → Crown dance",
+        "uk": "Моргає → Стрибає → У короні",
+        "zh": "眨眼 → 跳跃 → 皇冠舞",
+        "de": "Blinzelt → Hüpft → Krönung"
+      },
+      "category": "character",
+      "badge": "CUTE",
+      "accentHex": "#22C55E",
+      "downloadPath": "buttons/cozy_frog.zip",
+      "sizeBytes": 4750,
+      "sha256": "777fa45ee6a261ccb5872f9ffc56ce90fe5247095a92dfebe2a1ddb9649e1bc1"
+    },
+    {
+      "id": "bleep_bot",
+      "title": {
+        "ru": "Неон-Бот",
+        "en": "Bleep Bot",
+        "uk": "Неон-Бот",
+        "zh": "霓虹机器人",
+        "de": "Neon-Bot"
+      },
+      "subtitle": {
+        "ru": "Спит → Радар → Танец-сигнал",
+        "en": "Idle LED → Radar → Party",
+        "uk": "Спить → Радар → Вечірка",
+        "zh": "待机 → 雷达扫描 → 派对",
+        "de": "Standby → Radar → Party"
+      },
+      "category": "character",
+      "badge": "TECH",
+      "accentHex": "#00E5FF",
+      "downloadPath": "buttons/bleep_bot.zip",
+      "sizeBytes": 4539,
+      "sha256": "fae28b22d70756bdbc21126b6951e749b5050800d241d3df2723c0406056df32"
+    },
+    {
+      "id": "neon_slime",
+      "title": {
+        "ru": "Космо-Слайм",
+        "en": "Neon Slime",
+        "uk": "Космо-Слайм",
+        "zh": "星云史莱姆",
+        "de": "Neon-Slime"
+      },
+      "subtitle": {
+        "ru": "Дышит → Вихрь → Звёздный прыжок",
+        "en": "Breathes → Swirl → Star bounce",
+        "uk": "Дихає → Вихор → Зоряний стрибок",
+        "zh": "呼吸 → 旋涡 → 星光跳",
+        "de": "Atmet → Wirbel → Sternsprung"
+      },
+      "category": "character",
+      "badge": "GLOW",
+      "accentHex": "#00D084",
+      "downloadPath": "buttons/neon_slime.zip",
+      "sizeBytes": 3997,
+      "sha256": "0aba1ef660a3aba4d9e8a22e1253b4cd379107a8410904e3354c32924c08becb"
+    },
+    {
+      "id": "cyber_flame",
+      "title": {
+        "ru": "Живое Пламя",
+        "en": "Cyber Flame",
+        "uk": "Живе Полум'я",
+        "zh": "赛博烈焰",
+        "de": "Cyber-Flamme"
+      },
+      "subtitle": {
+        "ru": "Уголёк → Вихрь → Огненный танец",
+        "en": "Ember → Vortex → Blaze dance",
+        "uk": "Жаринка → Вихор → Танець вогню",
+        "zh": "余烬 → 旋涡 → 舞动火焰",
+        "de": "Glut → Wirbel → Flammentanz"
+      },
+      "category": "character",
+      "badge": "HOT",
+      "accentHex": "#FF6B35",
+      "downloadPath": "buttons/cyber_flame.zip",
+      "sizeBytes": 4030,
+      "sha256": "fdc62fb2c8b763a72af25a1377b6b64265bd324d21607790c55fddf4fd63a5f7"
+    }
+  ],
+  "themes": [
+    {
+      "id": "tokyo_cyber_rain",
+      "title": {
+        "ru": "Токио Кибердождь",
+        "en": "Tokyo Cyber Rain",
+        "uk": "Токіо Кібердощ",
+        "zh": "东京赛博雨夜",
+        "de": "Tokio Cyber-Regen"
+      },
+      "subtitle": {
+        "ru": "Неоновый циан и маджента",
+        "en": "Neon cyan & magenta",
+        "uk": "Неоновий ціан і маджента",
+        "zh": "霓虹青与洋红",
+        "de": "Neon-Cyan & Magenta"
+      },
+      "mode": "DARK",
+      "primaryHex": "#00E5FF",
+      "accentHex": "#FF2A85",
+      "backgroundHex": "#080B18",
+      "scenery": "FLOW",
+      "direction": "AURORA_GLASS",
+      "downloadPath": "themes/tokyo_cyber_rain.json",
+      "sizeBytes": 231,
+      "sha256": "a4147caf79b75a887c5310ba83205092544b12808ddb9d8f7a26a4b08371abf7"
+    },
+    {
+      "id": "sakura_twilight",
+      "title": {
+        "ru": "Сумерки Сакуры",
+        "en": "Sakura Twilight",
+        "uk": "Сутінки Сакури",
+        "zh": "暮色樱花",
+        "de": "Sakura-Dämmerung"
+      },
+      "subtitle": {
+        "ru": "Лепестки сакуры на закате",
+        "en": "Drifting twilight petals",
+        "uk": "Пелюстки сакури на заході",
+        "zh": "暮光飘落樱瓣",
+        "de": "Blüten im Abendlicht"
+      },
+      "mode": "DARK",
+      "primaryHex": "#F472B6",
+      "accentHex": "#C084FC",
+      "backgroundHex": "#120916",
+      "scenery": "SAKURA",
+      "direction": "AURORA_GLASS",
+      "downloadPath": "themes/sakura_twilight.json",
+      "sizeBytes": 232,
+      "sha256": "d1197fffa51b9c2fae3db073da05c7e7e0ee281666dc7a474d2a60659323a33e"
+    },
+    {
+      "id": "nordic_aurora",
+      "title": {
+        "ru": "Северное Сияние",
+        "en": "Nordic Aurora",
+        "uk": "Північне Сяйво",
+        "zh": "北欧极光",
+        "de": "Nordlicht"
+      },
+      "subtitle": {
+        "ru": "Шёлковые полярные волны",
+        "en": "Silky polar waves",
+        "uk": "Шовкові полярні хвилі",
+        "zh": "丝滑极光波纹",
+        "de": "Seidige Polarwellen"
+      },
+      "mode": "DARK",
+      "primaryHex": "#2DD4BF",
+      "accentHex": "#38BDF8",
+      "backgroundHex": "#051014",
+      "scenery": "SILK",
+      "direction": "AURORA_GLASS",
+      "downloadPath": "themes/nordic_aurora.json",
+      "sizeBytes": 228,
+      "sha256": "570912a00f8ba3227bcfd35bc68cd82b8ab33055267a00078379a48f4a8f9470"
+    },
+    {
+      "id": "solar_flare_amoled",
+      "title": {
+        "ru": "Солнечная Вспышка",
+        "en": "Solar Flare AMOLED",
+        "uk": "Сонячний Спалах",
+        "zh": "耀斑黑金 AMOLED",
+        "de": "Sonneneruption"
+      },
+      "subtitle": {
+        "ru": "Чистый #000000 + янтарное сияние",
+        "en": "Pure #000000 + amber glow",
+        "uk": "Чистий #000000 + бурштин",
+        "zh": "纯黑省电与琥珀光晕",
+        "de": "Echtes #000000 + Bernstein"
+      },
+      "mode": "AMOLED",
+      "primaryHex": "#FF9F1C",
+      "accentHex": "#FF4D6D",
+      "backgroundHex": "#000000",
+      "scenery": "GLOW",
+      "direction": "AURORA_GLASS",
+      "downloadPath": "themes/solar_flare_amoled.json",
+      "sizeBytes": 236,
+      "sha256": "126bf7cd9c594780346346418f6ddc3b5b4dccf5ce0ebf7b14715b6da4da4c87"
+    },
+    {
+      "id": "synthwave_1984",
+      "title": {
+        "ru": "Синтвейв 1984",
+        "en": "Synthwave 1984",
+        "uk": "Синтвейв 1984",
+        "zh": "蒸汽波 1984",
+        "de": "Synthwave 1984"
+      },
+      "subtitle": {
+        "ru": "Живой ретро-меш 80-х",
+        "en": "Retro 80s living mesh",
+        "uk": "Живий ретро-меш 80-х",
+        "zh": "80年代复古网格",
+        "de": "Retro-80er Mesh"
+      },
+      "mode": "DARK",
+      "primaryHex": "#E879F9",
+      "accentHex": "#22D3EE",
+      "backgroundHex": "#110720",
+      "scenery": "MESH",
+      "direction": "AURORA_GLASS",
+      "downloadPath": "themes/synthwave_1984.json",
+      "sizeBytes": 226,
+      "sha256": "7d2230f868e074d1fe74e79879d56d9aefcff26548ef060b6257987ebec5a3f2"
+    },
+    {
+      "id": "emerald_matrix",
+      "title": {
+        "ru": "Изумрудная Матрица",
+        "en": "Emerald Matrix",
+        "uk": "Смарагдова Матриця",
+        "zh": "翡翠黑客帝国",
+        "de": "Smaragd-Matrix"
+      },
+      "subtitle": {
+        "ru": "AMOLED + цифровой дождь",
+        "en": "AMOLED + digital rain",
+        "uk": "AMOLED + цифровий дощ",
+        "zh": "纯黑数字雨",
+        "de": "AMOLED + Digitalregen"
+      },
+      "mode": "AMOLED",
+      "primaryHex": "#00FF87",
+      "accentHex": "#10B981",
+      "backgroundHex": "#000000",
+      "scenery": "MATRIX",
+      "direction": "CLEAN_MONO",
+      "downloadPath": "themes/emerald_matrix.json",
+      "sizeBytes": 228,
+      "sha256": "0472d9581847e9c904943bc1e2296a844940f51a3b1b7735565ac18217355a5f"
+    },
+    {
+      "id": "deep_ocean_abyss",
+      "title": {
+        "ru": "Океанская Бездна",
+        "en": "Deep Ocean Abyss",
+        "uk": "Океанська Безодня",
+        "zh": "深海幽蓝",
+        "de": "Tiefsee-Abgrund"
+      },
+      "subtitle": {
+        "ru": "Биолюминесцентные глубины",
+        "en": "Bioluminescent depths",
+        "uk": "Біолюмінесцентні глибини",
+        "zh": "深海微光流波",
+        "de": "Biolumineszente Tiefe"
+      },
+      "mode": "DARK",
+      "primaryHex": "#38BDF8",
+      "accentHex": "#818CF8",
+      "backgroundHex": "#040D1A",
+      "scenery": "SILK",
+      "direction": "AURORA_GLASS",
+      "downloadPath": "themes/deep_ocean_abyss.json",
+      "sizeBytes": 231,
+      "sha256": "3f83e76c8e60835df98db4eea32c207abdc97a8f2f4fe69ebfc646ae4756afdf"
+    },
+    {
+      "id": "velvet_rose_gold",
+      "title": {
+        "ru": "Розовое Золото",
+        "en": "Velvet Rose Gold",
+        "uk": "Рожеве Золото",
+        "zh": "丝绒玫瑰金",
+        "de": "Samt-Roségold"
+      },
+      "subtitle": {
+        "ru": "Тёплый премиум-градиент",
+        "en": "Warm luxury gradient",
+        "uk": "Теплий преміум-градієнт",
+        "zh": "温润轻奢渐变",
+        "de": "Warmer Luxus-Verlauf"
+      },
+      "mode": "DARK",
+      "primaryHex": "#F59E0B",
+      "accentHex": "#FB7185",
+      "backgroundHex": "#140D10",
+      "scenery": "GRADIENT",
+      "direction": "SOFT_MATERIAL",
+      "downloadPath": "themes/velvet_rose_gold.json",
+      "sizeBytes": 237,
+      "sha256": "6773fceb03ab5f484c15f5cb9f50599e9b12e8c1f4bdbeb733ef2f49f34d644e"
+    },
+    {
+      "id": "arctic_frosted",
+      "title": {
+        "ru": "Арктический Лёд",
+        "en": "Arctic Frosted",
+        "uk": "Арктичний Лід",
+        "zh": "极地冰霜",
+        "de": "Arktis-Frost"
+      },
+      "subtitle": {
+        "ru": "Светлая тема со снегопадом",
+        "en": "Crisp light mode with snow",
+        "uk": "Світла тема зі снігопадом",
+        "zh": "清透浅色雪花",
+        "de": "Helles Design mit Schnee"
+      },
+      "mode": "LIGHT",
+      "primaryHex": "#0284C7",
+      "accentHex": "#6366F1",
+      "backgroundHex": "#F3F7FC",
+      "scenery": "SNOW",
+      "direction": "SOFT_MATERIAL",
+      "downloadPath": "themes/arctic_frosted.json",
+      "sizeBytes": 228,
+      "sha256": "a7a626053a0c51ee3d74ee96eb2b3a08c20f7739011c9f6581fb8bc4b8c86d79"
+    },
+    {
+      "id": "cosmic_nebula_pro",
+      "title": {
+        "ru": "Туманность Ориона",
+        "en": "Orion Nebula",
+        "uk": "Туманність Оріона",
+        "zh": "猎户座星云",
+        "de": "Orion-Nebel"
+      },
+      "subtitle": {
+        "ru": "Глубокий космос и метеоры",
+        "en": "Deep space & meteors",
+        "uk": "Глибокий космос і метеори",
+        "zh": "深空流星星海",
+        "de": "Tiefraum & Meteore"
+      },
+      "mode": "AMOLED",
+      "primaryHex": "#818CF8",
+      "accentHex": "#F472B6",
+      "backgroundHex": "#000000",
+      "scenery": "SPACE",
+      "direction": "AURORA_GLASS",
+      "downloadPath": "themes/cosmic_nebula_pro.json",
+      "sizeBytes": 230,
+      "sha256": "5f25d4c73330fb10966483001c47da04257977830f2c716bd3fa5581d843087c"
+    }
+  ]
+}

@@ -16,4 +16,9 @@
     <string-array name="button_filters"><item>Alle</item><item>Basis</item><item>Mechanik</item><item>Sticker</item><item>Eigene</item></string-array>
     <string-array name="button_sizes"><item>Klein</item><item>Normal</item><item>Groß</item></string-array>
     <string name="button_name">Tastenname</string>
+    <string name="button_cloud_title">GitHub-Cloud-Sticker</string>
+    <string name="button_cloud_refresh">Katalog aktualisieren</string>
+    <string name="button_cloud_empty">Mit dem Internet verbinden und aktualisieren, um animierte Tasten zu laden.</string>
+    <string name="button_cloud_download">Laden ↓</string>
+    <string name="button_cloud_installed">Heruntergeladen ✓</string>
 </resources>

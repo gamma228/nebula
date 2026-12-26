@@ -16,4 +16,9 @@
     <string-array name="button_filters"><item>全部</item><item>基础</item><item>机械</item><item>贴纸</item><item>我的</item></string-array>
     <string-array name="button_sizes"><item>小</item><item>标准</item><item>大</item></string-array>
     <string name="button_name">按钮名称</string>
+    <string name="button_cloud_title">GitHub 云端动态贴纸</string>
+    <string name="button_cloud_refresh">刷新目录</string>
+    <string name="button_cloud_empty">请联网并点击刷新以加载云端动态按钮。</string>
+    <string name="button_cloud_download">下载 ↓</string>
+    <string name="button_cloud_installed">已下载 ✓</string>
 </resources>

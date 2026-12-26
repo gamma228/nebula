@@ -16,4 +16,9 @@
     <string-array name="button_filters"><item>All</item><item>Basic</item><item>Mechanical</item><item>Stickers</item><item>Mine</item></string-array>
     <string-array name="button_sizes"><item>Small</item><item>Normal</item><item>Large</item></string-array>
     <string name="button_name">Button name</string>
+    <string name="button_cloud_title">GitHub Cloud Stickers</string>
+    <string name="button_cloud_refresh">Refresh catalog</string>
+    <string name="button_cloud_empty">Connect to internet and tap refresh to load animated buttons.</string>
+    <string name="button_cloud_download">Download ↓</string>
+    <string name="button_cloud_installed">Downloaded ✓</string>
 </resources>

@@ -30,6 +30,10 @@
     <string name="design_dim">Abdunkeln</string>
     <string name="design_blur">Weichzeichner</string>
     <string name="design_palette">Farbe aus Hintergrund</string>
+    <string name="design_cloud_title">GitHub-Cloud-Themes</string>
+    <string name="design_cloud_refresh">Themes aktualisieren</string>
+    <string name="design_cloud_download">GitHub ↓</string>
+    <string name="design_cloud_installed">Geladen ✓</string>
     <string-array name="design_tabs"><item>Themen</item><item>Eigene</item><item>Oberfläche</item></string-array>
     <string-array name="design_editor"><item>Farben</item><item>Stil</item><item>Start</item></string-array>
     <string-array name="design_styles"><item>Aura</item><item>Rund</item><item>Squircle</item><item>Pille</item><item>Schalter</item></string-array>

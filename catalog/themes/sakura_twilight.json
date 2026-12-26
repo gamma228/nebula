@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Sakura Twilight",
+  "mode": "DARK",
+  "primary": "#F472B6",
+  "accent": "#C084FC",
+  "scenery": "SAKURA",
+  "button": "CLASSIC_ORB",
+  "direction": "AURORA_GLASS",
+  "dim": 0.3,
+  "blur": 0
+}

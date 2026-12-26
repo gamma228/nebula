@@ -30,6 +30,10 @@
     <string name="design_dim">Dimming</string>
     <string name="design_blur">Blur</string>
     <string name="design_palette">Match wallpaper color</string>
+    <string name="design_cloud_title">GitHub Cloud Themes</string>
+    <string name="design_cloud_refresh">Refresh themes</string>
+    <string name="design_cloud_download">GitHub ↓</string>
+    <string name="design_cloud_installed">Downloaded ✓</string>
     <string-array name="design_tabs"><item>Themes</item><item>Mine</item><item>Interface</item></string-array>
     <string-array name="design_editor"><item>Colors</item><item>Style</item><item>Screen</item></string-array>
     <string-array name="design_styles"><item>Aura</item><item>Round</item><item>Squircle</item><item>Pill</item><item>Switch</item></string-array>
