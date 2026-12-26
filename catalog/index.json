@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-26T23:45:00Z",
   "buttons": [
     {
       "id": "groove_buddy",
@@ -22,8 +22,8 @@
       "badge": "HIT",
       "accentHex": "#38BDF8",
       "downloadPath": "buttons/groove_buddy.zip",
-      "sizeBytes": 4900,
-      "sha256": "5937f899a8bbc8aaf66e9f4060897b40596c372715c55d3b118058ed3fee387e"
+      "sizeBytes": 1372562,
+      "sha256": "7f96b231150d5e0ed6e8e9b8ed5e6d4a1b45c04c144350457abaca470fdf5680"
     },
     {
       "id": "cyber_duck",
@@ -45,8 +45,8 @@
       "badge": "TG",
       "accentHex": "#FACC15",
       "downloadPath": "buttons/cyber_duck.zip",
-      "sizeBytes": 4719,
-      "sha256": "935dfa7d7749e88efebef08095ad68e74205654ea11ddf7e1e3064bd0e4508a7"
+      "sizeBytes": 1360138,
+      "sha256": "4b06e6ef723bd164868f5416cbf720617871d387456fcd36e8a2c31a4a5e5424"
     },
     {
       "id": "astro_cat",
@@ -68,8 +68,8 @@
       "badge": "NEW",
       "accentHex": "#A78BFA",
       "downloadPath": "buttons/astro_cat.zip",
-      "sizeBytes": 5117,
-      "sha256": "56b920f96d903b736b33d0ed2a4e25be842431732da8ff6d0ed82e76de378633"
+      "sizeBytes": 1363400,
+      "sha256": "129ac97d2b2aecad6148f7bebbdb91f9058584d9afb479a02e4bdc55a1099bd3"
     },
     {
       "id": "chill_capybara",
@@ -91,8 +91,8 @@
       "badge": "MEME",
       "accentHex": "#F97316",
       "downloadPath": "buttons/chill_capybara.zip",
-      "sizeBytes": 5430,
-      "sha256": "e84dcbfcbae76a7bad9c7ea4edc5eecd7448a169fa8fa7c19e8bfd0dc7cba1ab"
+      "sizeBytes": 1379044,
+      "sha256": "f5997dc4f0b60b47504ad2ca24757a36fc8be7c0b84468a782eb4702276f6fdd"
     },
     {
       "id": "cozy_frog",
@@ -114,8 +114,8 @@
       "badge": "CUTE",
       "accentHex": "#22C55E",
       "downloadPath": "buttons/cozy_frog.zip",
-      "sizeBytes": 4750,
-      "sha256": "ec3314bdb1358ff0db83fca9c6dc2cde82bfa2e35a55567645894a8ba3541e65"
+      "sizeBytes": 1422782,
+      "sha256": "e9a8a5ad685d92b15946533666316a3497d8ed9f1e2ed642506b8155045e0694"
     },
     {
       "id": "bleep_bot",
@@ -137,8 +137,8 @@
       "badge": "TECH",
       "accentHex": "#00E5FF",
       "downloadPath": "buttons/bleep_bot.zip",
-      "sizeBytes": 4539,
-      "sha256": "a1fe4877291f38ff0a8ca594628462dbcb41b16abdb1df6dde5889be7f866b06"
+      "sizeBytes": 1519004,
+      "sha256": "c8eac6a365e88393b3ab0294296fb5767439c3bf2f8590767ec0c750d6602779"
     },
     {
       "id": "neon_slime",
@@ -160,8 +160,8 @@
       "badge": "GLOW",
       "accentHex": "#00D084",
       "downloadPath": "buttons/neon_slime.zip",
-      "sizeBytes": 3997,
-      "sha256": "2477d29c63c8c9c18b7d3efb19f68045fd958a97ee00f73b8e9bfc5acaef809a"
+      "sizeBytes": 1233826,
+      "sha256": "395b1133f7130926d297522b56d5c144b3f6b2c68baf7450e7738eecfa0c4b88"
     },
     {
       "id": "cyber_flame",
@@ -183,8 +183,8 @@
       "badge": "HOT",
       "accentHex": "#FF6B35",
       "downloadPath": "buttons/cyber_flame.zip",
-      "sizeBytes": 4030,
-      "sha256": "e5266670564d51ee3bcfb9975e94a9c180d386d4f44ab3def0cbde42d5612180"
+      "sizeBytes": 1372302,
+      "sha256": "8b2f7766ba5c4082c45d6f60fbcc3b5bdc509e297d679c595e80f8d631951c23"
     }
   ],
   "themes": [

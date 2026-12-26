@@ -118,10 +118,29 @@ class CloudCatalogManagerTest {
                     zis.closeEntry()
                 }
             }
-            assertEquals("Button ${btn.id} must have off/connecting/on json", setOf("off.json", "connecting.json", "on.json"), entries.keys)
+            val slotKeys = entries.keys.map { it.substringBeforeLast('.') }.toSet()
+            assertEquals("Button ${btn.id} must have off/connecting/on slots", setOf("off", "connecting", "on"), slotKeys)
+            assertEquals("Button ${btn.id} must have exactly 3 entries", 3, entries.size)
             for ((slotName, raw) in entries) {
-                val obj = json.parseToJsonElement(raw.decodeToString()).jsonObject
-                assertTrue("${btn.id}/$slotName must have layers", obj["layers"] != null)
+                assertTrue(
+                    "Unsupported slot filename: ${btn.id}/$slotName",
+                    slotName.matches(Regex("^(off|connecting|on)\\.(json|webp|gif|png|tgs)$"))
+                )
+                when {
+                    slotName.endsWith(".json") -> {
+                        val obj = json.parseToJsonElement(raw.decodeToString()).jsonObject
+                        assertTrue("${btn.id}/$slotName must have layers", obj["layers"] != null)
+                    }
+                    slotName.endsWith(".webp") -> {
+                        assertTrue("${btn.id}/$slotName must start with RIFF...WEBP",
+                            raw.size > 20 &&
+                                raw.copyOfRange(0, 4).decodeToString() == "RIFF" &&
+                                raw.copyOfRange(8, 12).decodeToString() == "WEBP"
+                        )
+                        val headerScan = raw.copyOfRange(0, minOf(raw.size, 128)).decodeToString()
+                        assertTrue("${btn.id}/$slotName must be an animated WebP (ANIM chunk)", "ANIM" in headerScan)
+                    }
+                }
             }
         }
 
