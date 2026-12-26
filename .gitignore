@@ -26,6 +26,7 @@ tools/local/
 *.zip
 !docs/button-packs/Pulsar.zip
 !docs/button-packs/Halo.zip
+!catalog/buttons/*.zip
 classes.jar
 onionmasq-*.aar
 onionmasq-sources.jar

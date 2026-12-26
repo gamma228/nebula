@@ -23,7 +23,7 @@
       "accentHex": "#38BDF8",
       "downloadPath": "buttons/groove_buddy.zip",
       "sizeBytes": 4900,
-      "sha256": "4b67653ed20cbf318e79f9b82f2cb5113b1dff94989dcf5fd19aaec500c8569d"
+      "sha256": "5937f899a8bbc8aaf66e9f4060897b40596c372715c55d3b118058ed3fee387e"
     },
     {
       "id": "cyber_duck",
@@ -46,7 +46,7 @@
       "accentHex": "#FACC15",
       "downloadPath": "buttons/cyber_duck.zip",
       "sizeBytes": 4719,
-      "sha256": "b21bf44eec72dfbb8b67040d0fcec2b70d7042b356e1f304ebcf94ba007e282c"
+      "sha256": "935dfa7d7749e88efebef08095ad68e74205654ea11ddf7e1e3064bd0e4508a7"
     },
     {
       "id": "astro_cat",
@@ -69,7 +69,7 @@
       "accentHex": "#A78BFA",
       "downloadPath": "buttons/astro_cat.zip",
       "sizeBytes": 5117,
-      "sha256": "b7a81ab44e12067b9dbdaae49afa26723c256c7e4aa0ce888f599a233383094c"
+      "sha256": "56b920f96d903b736b33d0ed2a4e25be842431732da8ff6d0ed82e76de378633"
     },
     {
       "id": "chill_capybara",
@@ -92,7 +92,7 @@
       "accentHex": "#F97316",
       "downloadPath": "buttons/chill_capybara.zip",
       "sizeBytes": 5430,
-      "sha256": "a445f1667b622c7c4eadea5812f57720cb50d910a05c093578ffbe58b350c2a1"
+      "sha256": "e84dcbfcbae76a7bad9c7ea4edc5eecd7448a169fa8fa7c19e8bfd0dc7cba1ab"
     },
     {
       "id": "cozy_frog",
@@ -115,7 +115,7 @@
       "accentHex": "#22C55E",
       "downloadPath": "buttons/cozy_frog.zip",
       "sizeBytes": 4750,
-      "sha256": "777fa45ee6a261ccb5872f9ffc56ce90fe5247095a92dfebe2a1ddb9649e1bc1"
+      "sha256": "ec3314bdb1358ff0db83fca9c6dc2cde82bfa2e35a55567645894a8ba3541e65"
     },
     {
       "id": "bleep_bot",
@@ -138,7 +138,7 @@
       "accentHex": "#00E5FF",
       "downloadPath": "buttons/bleep_bot.zip",
       "sizeBytes": 4539,
-      "sha256": "fae28b22d70756bdbc21126b6951e749b5050800d241d3df2723c0406056df32"
+      "sha256": "a1fe4877291f38ff0a8ca594628462dbcb41b16abdb1df6dde5889be7f866b06"
     },
     {
       "id": "neon_slime",
@@ -161,7 +161,7 @@
       "accentHex": "#00D084",
       "downloadPath": "buttons/neon_slime.zip",
       "sizeBytes": 3997,
-      "sha256": "0aba1ef660a3aba4d9e8a22e1253b4cd379107a8410904e3354c32924c08becb"
+      "sha256": "2477d29c63c8c9c18b7d3efb19f68045fd958a97ee00f73b8e9bfc5acaef809a"
     },
     {
       "id": "cyber_flame",
@@ -184,7 +184,7 @@
       "accentHex": "#FF6B35",
       "downloadPath": "buttons/cyber_flame.zip",
       "sizeBytes": 4030,
-      "sha256": "fdc62fb2c8b763a72af25a1377b6b64265bd324d21607790c55fddf4fd63a5f7"
+      "sha256": "e5266670564d51ee3bcfb9975e94a9c180d386d4f44ab3def0cbde42d5612180"
     }
   ],
   "themes": [
@@ -211,8 +211,8 @@
       "scenery": "FLOW",
       "direction": "AURORA_GLASS",
       "downloadPath": "themes/tokyo_cyber_rain.json",
-      "sizeBytes": 231,
-      "sha256": "a4147caf79b75a887c5310ba83205092544b12808ddb9d8f7a26a4b08371abf7"
+      "sizeBytes": 219,
+      "sha256": "4d4666e371af826c9746b66ec15cb0965129a540ecc2e7e439705aa26da27e67"
     },
     {
       "id": "sakura_twilight",
@@ -237,8 +237,8 @@
       "scenery": "SAKURA",
       "direction": "AURORA_GLASS",
       "downloadPath": "themes/sakura_twilight.json",
-      "sizeBytes": 232,
-      "sha256": "d1197fffa51b9c2fae3db073da05c7e7e0ee281666dc7a474d2a60659323a33e"
+      "sizeBytes": 220,
+      "sha256": "d668cb82308bd25a5b9cd2d2a180faa0db680abb2ad600ab21c237514edc44db"
     },
     {
       "id": "nordic_aurora",
@@ -263,8 +263,8 @@
       "scenery": "SILK",
       "direction": "AURORA_GLASS",
       "downloadPath": "themes/nordic_aurora.json",
-      "sizeBytes": 228,
-      "sha256": "570912a00f8ba3227bcfd35bc68cd82b8ab33055267a00078379a48f4a8f9470"
+      "sizeBytes": 216,
+      "sha256": "7c1f741472dc5a045a59f9cf54e9b7f8a6ae9fc48a982ec8499f77675e4e0d45"
     },
     {
       "id": "solar_flare_amoled",
@@ -289,8 +289,8 @@
       "scenery": "GLOW",
       "direction": "AURORA_GLASS",
       "downloadPath": "themes/solar_flare_amoled.json",
-      "sizeBytes": 236,
-      "sha256": "126bf7cd9c594780346346418f6ddc3b5b4dccf5ce0ebf7b14715b6da4da4c87"
+      "sizeBytes": 224,
+      "sha256": "2713d0ace919e3c536325995814b5e6ba41925c9736b67760e8c8f7f53877986"
     },
     {
       "id": "synthwave_1984",
@@ -315,8 +315,8 @@
       "scenery": "MESH",
       "direction": "AURORA_GLASS",
       "downloadPath": "themes/synthwave_1984.json",
-      "sizeBytes": 226,
-      "sha256": "7d2230f868e074d1fe74e79879d56d9aefcff26548ef060b6257987ebec5a3f2"
+      "sizeBytes": 214,
+      "sha256": "c8e63cf50fcf33dc7c524cde9c0705166e8d87ce15642f7f0137abba37003053"
     },
     {
       "id": "emerald_matrix",
@@ -341,8 +341,8 @@
       "scenery": "MATRIX",
       "direction": "CLEAN_MONO",
       "downloadPath": "themes/emerald_matrix.json",
-      "sizeBytes": 228,
-      "sha256": "0472d9581847e9c904943bc1e2296a844940f51a3b1b7735565ac18217355a5f"
+      "sizeBytes": 216,
+      "sha256": "0431e83fed421199d53a28ffbbeb53ed08f6dffeef70484cf80e67a70baf9bef"
     },
     {
       "id": "deep_ocean_abyss",
@@ -367,8 +367,8 @@
       "scenery": "SILK",
       "direction": "AURORA_GLASS",
       "downloadPath": "themes/deep_ocean_abyss.json",
-      "sizeBytes": 231,
-      "sha256": "3f83e76c8e60835df98db4eea32c207abdc97a8f2f4fe69ebfc646ae4756afdf"
+      "sizeBytes": 219,
+      "sha256": "a6f28eff1c03a6dd347029c07d58809825da78cdbfb0898a4c9df5b1714e86ca"
     },
     {
       "id": "velvet_rose_gold",
@@ -393,8 +393,8 @@
       "scenery": "GRADIENT",
       "direction": "SOFT_MATERIAL",
       "downloadPath": "themes/velvet_rose_gold.json",
-      "sizeBytes": 237,
-      "sha256": "6773fceb03ab5f484c15f5cb9f50599e9b12e8c1f4bdbeb733ef2f49f34d644e"
+      "sizeBytes": 225,
+      "sha256": "1ce14ce7afd146a4fa3c4a559505a5714905a5fb4f043e971e358683b3d2590c"
     },
     {
       "id": "arctic_frosted",
@@ -419,8 +419,8 @@
       "scenery": "SNOW",
       "direction": "SOFT_MATERIAL",
       "downloadPath": "themes/arctic_frosted.json",
-      "sizeBytes": 228,
-      "sha256": "a7a626053a0c51ee3d74ee96eb2b3a08c20f7739011c9f6581fb8bc4b8c86d79"
+      "sizeBytes": 216,
+      "sha256": "56b92701fcf0cea4190134484da3b1ea507ee4d0768858b6e89233d031fce84c"
     },
     {
       "id": "cosmic_nebula_pro",
@@ -445,8 +445,8 @@
       "scenery": "SPACE",
       "direction": "AURORA_GLASS",
       "downloadPath": "themes/cosmic_nebula_pro.json",
-      "sizeBytes": 230,
-      "sha256": "5f25d4c73330fb10966483001c47da04257977830f2c716bd3fa5581d843087c"
+      "sizeBytes": 218,
+      "sha256": "bc3ea85440be81d66c3c6904745af3f84b7b22cf6fb68a51046c6fc462780f1d"
     }
   ]
 }

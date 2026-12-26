@@ -692,7 +692,7 @@ def build():
             "blur": 0,
         }
         payload = json.dumps(exchange, indent=2, ensure_ascii=False) + "\n"
-        theme_path.write_text(payload, encoding="utf-8")
+        theme_path.write_bytes(payload.encode("utf-8"))
         assert len(payload.encode("utf-8")) <= 8192
         theme_entries.append({
             "id": t["id"],
@@ -716,7 +716,7 @@ def build():
         "themes": theme_entries,
     }
     manifest_path = CATALOG_DIR / "index.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    manifest_path.write_bytes((json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
     print(f"Built {len(button_entries)} animated button packs and {len(theme_entries)} cloud themes -> {manifest_path}")
     for b in button_entries:
         print(f"  [BTN] {b['id']:16s} {b['sizeBytes']:6d} B  sha256={b['sha256'][:12]}...")
