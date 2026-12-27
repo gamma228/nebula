@@ -127,4 +127,38 @@ class AppUpdateManagerTest {
         assertEquals(actualHash, parsed)
         assertNull(AppUpdateManager.parseSha256Sums(sumsContent, "nonexistent.apk"))
     }
+
+    @Test
+    fun testWebFallbackRedirectTagAndExpandedAssetsHtmlParsing() {
+        assertEquals(
+            "v2.0.8",
+            AppUpdateManager.extractTagFromLatestRedirect("https://github.com/gamma228/nebula/releases/tag/v2.0.8")
+        )
+        assertEquals(
+            "v2.0.9",
+            AppUpdateManager.extractTagFromLatestRedirect("/gamma228/nebula/releases/tag/v2.0.9?ref=test")
+        )
+        assertNull(AppUpdateManager.extractTagFromLatestRedirect("https://github.com/gamma228/nebula/releases"))
+        assertNull(AppUpdateManager.extractTagFromLatestRedirect("https://github.com/gamma228/nebula/releases/tag/v2/../../etc"))
+
+        val html = """
+            <ul>
+              <li><a href="/gamma228/nebula/releases/download/v2.0.8/Nebula-2.0.8-arm64-v8a.apk">arm64</a></li>
+              <li><a href="/gamma228/nebula/releases/download/v2.0.8/Nebula-Setup-2.0.8.exe">setup</a></li>
+              <li><a href="/gamma228/nebula/releases/download/v2.0.8/SHA256SUMS-v2.0.8.txt">sums</a></li>
+              <li><a href="/gamma228/nebula/releases/download/v2.0.8/Nebula-2.0.8-arm64-v8a.apk">dup</a></li>
+              <li><a href="/evil/repo/releases/download/v9.9.9/malware.apk">evil</a></li>
+            </ul>
+        """.trimIndent()
+
+        val parsed = AppUpdateManager.parseExpandedAssetsHtml(html, "gamma228", "nebula")
+        assertEquals(3, parsed.size)
+        assertEquals("Nebula-2.0.8-arm64-v8a.apk", parsed[0].name)
+        assertEquals(
+            "https://github.com/gamma228/nebula/releases/download/v2.0.8/Nebula-2.0.8-arm64-v8a.apk",
+            parsed[0].browserDownloadUrl
+        )
+        assertEquals("Nebula-Setup-2.0.8.exe", AppUpdateManager.selectWindowsAsset(parsed, WindowsInstallKind.SETUP)?.name)
+        assertEquals("SHA256SUMS-v2.0.8.txt", AppUpdateManager.selectChecksumAsset(parsed)?.name)
+    }
 }

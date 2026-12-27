@@ -275,6 +275,85 @@ object AppUpdateManager {
         return assetVersionRegex.find(assetName)?.groupValues?.getOrNull(1)
     }
 
+    fun extractTagFromLatestRedirect(location: String): String? {
+        val clean = location.trim().substringBefore('?').substringBefore('#').trimEnd('/')
+        val marker = "/releases/tag/"
+        val idx = clean.indexOf(marker)
+        if (idx < 0) return null
+        val tag = clean.substring(idx + marker.length).trim('/')
+        return tag.takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") }
+    }
+
+    fun parseExpandedAssetsHtml(
+        html: String,
+        owner: String,
+        repo: String
+    ): List<GitHubReleaseAsset> {
+        val escapedOwner = Regex.escape(owner)
+        val escapedRepo = Regex.escape(repo)
+        val linkRegex = Regex("""href="(/$escapedOwner/$escapedRepo/releases/download/[^"<>]+)"""")
+        val seen = LinkedHashSet<String>()
+        val assets = mutableListOf<GitHubReleaseAsset>()
+        for (match in linkRegex.findAll(html)) {
+            val rel = match.groupValues[1]
+            if (!seen.add(rel)) continue
+            val fileName = rel.substringAfterLast('/')
+            if (fileName.isBlank()) continue
+            val fullUrl = "https://github.com$rel"
+            if (!isTrustedReleaseUrl(fullUrl)) continue
+            assets.add(
+                GitHubReleaseAsset(
+                    name = fileName,
+                    size = 0L,
+                    browserDownloadUrl = fullUrl
+                )
+            )
+        }
+        return assets
+    }
+
+    private fun fetchLatestReleaseViaWebFallback(
+        owner: String,
+        repo: String,
+        currentVersion: String
+    ): GitHubReleaseDto {
+        val latestUrl = "https://github.com/$owner/$repo/releases/latest"
+        val conn = (URL(latestUrl).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            useCaches = false
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "Nebula-VPN/$currentVersion")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Pragma", "no-cache")
+        }
+        val tag = try {
+            val code = conn.responseCode
+            val loc = conn.getHeaderField("Location").orEmpty()
+            if (code !in 301..308 || loc.isBlank()) {
+                throw IllegalStateException("GitHub releases fallback HTTP $code")
+            }
+            extractTagFromLatestRedirect(loc)
+                ?: throw IllegalStateException("Could not parse release tag from redirect")
+        } finally {
+            conn.disconnect()
+        }
+
+        val expandedUrl = "https://github.com/$owner/$repo/releases/expanded_assets/$tag"
+        val expandedHtml = fetchTrustedText(expandedUrl, MAX_JSON_BYTES, currentVersion, accept = "text/html")
+        val assets = parseExpandedAssetsHtml(expandedHtml, owner, repo)
+        return GitHubReleaseDto(
+            tagName = tag,
+            name = "Nebula $tag",
+            body = "",
+            htmlUrl = "https://github.com/$owner/$repo/releases/tag/$tag",
+            draft = false,
+            prerelease = false,
+            assets = assets
+        )
+    }
+
     private suspend fun checkForUpdate(
         currentVersion: String,
         owner: String,
@@ -283,8 +362,18 @@ object AppUpdateManager {
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
             val apiUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
-            val bodyText = fetchTrustedText(apiUrl, MAX_JSON_BYTES, currentVersion)
-            val dto = parseReleaseJson(bodyText)
+            val dto = try {
+                val bodyText = fetchTrustedText(apiUrl, MAX_JSON_BYTES, currentVersion)
+                parseReleaseJson(bodyText)
+            } catch (apiErr: Exception) {
+                // Fallback to rate-limit-free GitHub web release redirect + expanded_assets
+                // (critical when users are behind shared VPN exit IPs hitting GitHub API 60 req/hr limit).
+                runCatching {
+                    fetchLatestReleaseViaWebFallback(owner, repo, currentVersion)
+                }.getOrElse {
+                    throw apiErr
+                }
+            }
             if (dto.draft || dto.prerelease) {
                 return@withContext UpdateCheckResult.UpToDate(currentVersion, normalizeVersion(dto.tagName))
             }
@@ -399,8 +488,13 @@ object AppUpdateManager {
         }
     }
 
-    private fun fetchTrustedText(urlString: String, maxBytes: Int, currentVersion: String): String {
-        val conn = openTrustedConnection(urlString, currentVersion, accept = "application/vnd.github+json")
+    private fun fetchTrustedText(
+        urlString: String,
+        maxBytes: Int,
+        currentVersion: String,
+        accept: String = "application/vnd.github+json"
+    ): String {
+        val conn = openTrustedConnection(urlString, currentVersion, accept = accept)
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
@@ -435,11 +529,14 @@ object AppUpdateManager {
             }
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
+                useCaches = false
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "Nebula-VPN/$currentVersion")
                 setRequestProperty("Accept", accept)
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Pragma", "no-cache")
             }
             val code = conn.responseCode
             if (code in 301..308 && code != 304) {

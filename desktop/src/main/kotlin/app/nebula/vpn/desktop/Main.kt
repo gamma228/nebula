@@ -129,6 +129,13 @@ fun main(args: Array<String>) {
                 isVisible = true
                 mainWindowState.isMinimized = false
                 miniWindowState.isMinimized = false
+                appState.checkForUpdatesIfStale()
+            }
+        }
+
+        LaunchedEffect(isVisible) {
+            if (isVisible) {
+                appState.checkForUpdatesIfStale()
             }
         }
 

@@ -227,46 +227,88 @@ class DesktopAppState(
         startStartupUpdateCheck()
     }
 
+    @Volatile
+    private var lastSuccessfulUpdateCheckMs = 0L
+    @Volatile
+    private var lastFailedUpdateCheckMs = 0L
+    @Volatile
+    private var pendingUserInitiatedUpdateCheck = false
+
     private fun startStartupUpdateCheck() {
         scope.launch {
             delay(1800L)
             checkForUpdates(userInitiated = false)
+            // Keep checking periodically for long-lived tray sessions
+            while (true) {
+                delay(30L * 60L * 1000L)
+                checkForUpdatesIfStale()
+            }
         }
     }
 
-    fun checkForUpdates(userInitiated: Boolean) {
+    fun checkForUpdatesIfStale() {
+        val now = System.currentTimeMillis()
         if (isCheckingUpdates || isDownloadingUpdate) return
+        if (availableUpdate != null) return
+        if (lastSuccessfulUpdateCheckMs > 0L && (now - lastSuccessfulUpdateCheckMs) < 15L * 60L * 1000L) return
+        if (lastFailedUpdateCheckMs > 0L && (now - lastFailedUpdateCheckMs) < 60L * 1000L) return
+        updateStatusNotice = null
+        checkForUpdates(userInitiated = false)
+    }
+
+    fun checkForUpdates(userInitiated: Boolean) {
+        if (isDownloadingUpdate) return
+        if (isCheckingUpdates) {
+            if (userInitiated) pendingUserInitiatedUpdateCheck = true
+            return
+        }
         if (userInitiated && availableUpdate != null) {
             updateErrorMessage = null
+            updateStatusNotice = null
             showUpdateDialog = true
             return
         }
         isCheckingUpdates = true
+        pendingUserInitiatedUpdateCheck = userInitiated
+        updateStatusNotice = null
         if (userInitiated) {
             updateErrorMessage = null
-            updateStatusNotice = null
         }
         scope.launch {
-            val result = AppUpdateManager.checkForWindowsUpdate(
+            var result = AppUpdateManager.checkForWindowsUpdate(
                 currentVersion = APP_VERSION,
                 installKind = windowsInstallKind
             )
+            if (result is UpdateCheckResult.Error && !pendingUserInitiatedUpdateCheck) {
+                delay(4000L)
+                result = AppUpdateManager.checkForWindowsUpdate(
+                    currentVersion = APP_VERSION,
+                    installKind = windowsInstallKind
+                )
+            }
+            val interactive = pendingUserInitiatedUpdateCheck
+            pendingUserInitiatedUpdateCheck = false
             when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
+                    lastSuccessfulUpdateCheckMs = System.currentTimeMillis()
+                    lastFailedUpdateCheckMs = 0L
                     availableUpdate = result.info
                     updateBannerDismissed = false
                     updateErrorMessage = null
                     updateStatusNotice = null
-                    if (userInitiated) showUpdateDialog = true
+                    if (interactive) showUpdateDialog = true
                 }
                 is UpdateCheckResult.UpToDate -> {
+                    lastSuccessfulUpdateCheckMs = System.currentTimeMillis()
+                    lastFailedUpdateCheckMs = 0L
                     availableUpdate = null
-                    if (userInitiated) {
+                    if (interactive) {
                         updateStatusNotice = app.nebula.vpn.desktop.i18n.DesktopStrings.get("update_up_to_date", currentLanguage)
                     }
                 }
                 is UpdateCheckResult.Error -> {
-                    if (userInitiated) {
+                    lastFailedUpdateCheckMs = System.currentTimeMillis()
+                    if (interactive) {
                         updateErrorMessage = result.message
                     }
                 }

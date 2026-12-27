@@ -798,6 +798,17 @@ class MainActivity : AppCompatActivity() {
             app.nebula.vpn.ui.update.AndroidAppUpdater.checkOnStartupIfNeeded()
         }
 
+        val appLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        androidx.compose.runtime.DisposableEffect(appLifecycleOwner) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    app.nebula.vpn.ui.update.AndroidAppUpdater.checkOnForegroundIfStale()
+                }
+            }
+            appLifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
         val configuration = LocalConfiguration.current
         val isWideScreen = configuration.screenWidthDp >= 600
 

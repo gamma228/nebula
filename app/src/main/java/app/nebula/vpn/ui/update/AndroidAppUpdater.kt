@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,27 +47,51 @@ object AndroidAppUpdater {
     private val _state = MutableStateFlow(AndroidUpdateUiState())
     val state: StateFlow<AndroidUpdateUiState> = _state.asStateFlow()
 
+    private const val AUTO_CHECK_INTERVAL_MS = 15L * 60L * 1000L
+    private const val ERROR_RETRY_BACKOFF_MS = 60L * 1000L
+
     @Volatile
-    private var startupCheckDone = false
+    private var lastSuccessfulCheckAtMs = 0L
+    @Volatile
+    private var lastFailedCheckAtMs = 0L
+    @Volatile
+    private var pendingUserInitiated = false
     private var downloadJob: Job? = null
 
     fun checkOnStartupIfNeeded() {
-        if (startupCheckDone) return
-        startupCheckDone = true
+        checkOnForegroundIfStale()
+    }
+
+    /**
+     * Re-checks GitHub releases when app comes to foreground if the previous check is stale
+     * (> 15 min) or failed earlier (e.g. network/VPN was still reconnecting on cold start).
+     */
+    fun checkOnForegroundIfStale() {
+        val now = System.currentTimeMillis()
+        val current = _state.value
+        if (current.isChecking || current.isDownloading) return
+        if (current.availableUpdate != null) return
+        if (lastSuccessfulCheckAtMs > 0L && (now - lastSuccessfulCheckAtMs) < AUTO_CHECK_INTERVAL_MS) return
+        if (lastFailedCheckAtMs > 0L && (now - lastFailedCheckAtMs) < ERROR_RETRY_BACKOFF_MS) return
         checkForUpdates(userInitiated = false)
     }
 
     fun checkForUpdates(userInitiated: Boolean) {
         val current = _state.value
-        if (current.isChecking || current.isDownloading) return
+        if (current.isDownloading) return
+        if (current.isChecking) {
+            if (userInitiated) pendingUserInitiated = true
+            return
+        }
 
         // If an update was already discovered at launch and user taps "Check updates" in Settings,
         // open the update confirmation dialog immediately.
         if (userInitiated && current.availableUpdate != null) {
-            _state.value = current.copy(showDialog = true, errorMessage = null)
+            _state.value = current.copy(showDialog = true, errorMessage = null, isUpToDateChecked = false)
             return
         }
 
+        pendingUserInitiated = userInitiated
         _state.value = current.copy(
             isChecking = true,
             errorMessage = if (userInitiated) null else current.errorMessage,
@@ -75,36 +100,63 @@ object AndroidAppUpdater {
 
         scope.launch {
             val abis = Build.SUPPORTED_ABIS?.toList().orEmpty()
-            val result = AppUpdateManager.checkForAndroidUpdate(
+            var result = AppUpdateManager.checkForAndroidUpdate(
                 currentVersion = BuildConfig.VERSION_NAME,
                 supportedAbis = abis
             )
+            // Single silent retry on transient cold-start/VPN-transition network errors
+            if (result is UpdateCheckResult.Error && !pendingUserInitiated) {
+                delay(4000L)
+                result = AppUpdateManager.checkForAndroidUpdate(
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    supportedAbis = abis
+                )
+            }
+            val interactive = pendingUserInitiated
+            pendingUserInitiated = false
             when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
+                    lastSuccessfulCheckAtMs = System.currentTimeMillis()
+                    lastFailedCheckAtMs = 0L
                     _state.value = _state.value.copy(
                         isChecking = false,
                         availableUpdate = result.info,
                         bannerDismissed = false,
-                        showDialog = userInitiated,
+                        showDialog = interactive,
                         isUpToDateChecked = false,
                         errorMessage = null
                     )
                 }
                 is UpdateCheckResult.UpToDate -> {
+                    lastSuccessfulCheckAtMs = System.currentTimeMillis()
+                    lastFailedCheckAtMs = 0L
                     _state.value = _state.value.copy(
                         isChecking = false,
                         availableUpdate = null,
-                        isUpToDateChecked = userInitiated,
+                        isUpToDateChecked = interactive,
                         errorMessage = null
                     )
                 }
                 is UpdateCheckResult.Error -> {
+                    lastFailedCheckAtMs = System.currentTimeMillis()
                     _state.value = _state.value.copy(
                         isChecking = false,
-                        errorMessage = if (userInitiated) result.message else null
+                        errorMessage = if (interactive) result.message else null
                     )
                 }
             }
+        }
+    }
+
+    fun consumeUpToDateNotice() {
+        if (_state.value.isUpToDateChecked) {
+            _state.value = _state.value.copy(isUpToDateChecked = false)
+        }
+    }
+
+    fun consumeErrorMessage() {
+        if (_state.value.errorMessage != null && !_state.value.showDialog) {
+            _state.value = _state.value.copy(errorMessage = null)
         }
     }
 

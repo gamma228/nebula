@@ -598,9 +598,15 @@ fun SettingsScreen(
 
     LaunchedEffect(updateState.isUpToDateChecked, updateState.errorMessage) {
         when {
-            updateState.isUpToDateChecked -> snackbarHostState.showSnackbar(upToDateToast)
-            !updateState.errorMessage.isNullOrBlank() && !updateState.showDialog ->
-                snackbarHostState.showSnackbar(updateState.errorMessage!!)
+            updateState.isUpToDateChecked -> {
+                app.nebula.vpn.ui.update.AndroidAppUpdater.consumeUpToDateNotice()
+                snackbarHostState.showSnackbar(upToDateToast)
+            }
+            !updateState.errorMessage.isNullOrBlank() && !updateState.showDialog -> {
+                val msg = updateState.errorMessage!!
+                app.nebula.vpn.ui.update.AndroidAppUpdater.consumeErrorMessage()
+                snackbarHostState.showSnackbar(msg)
+            }
         }
     }
 
