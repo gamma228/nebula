@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-26T23:45:00Z",
+  "updatedAt": "2026-12-27T19:05:00Z",
   "buttons": [
     {
       "id": "groove_buddy",
@@ -8,68 +8,22 @@
         "ru": "Весёлый Танцор",
         "en": "Groove Buddy",
         "uk": "Веселий Танцюрист",
-        "zh": "律动小伙伴",
+        "zh": "活力舞者",
         "de": "Groove-Kumpel"
       },
       "subtitle": {
-        "ru": "Сидит → Оборачивается → Танцует",
-        "en": "Sits → Turns around → Dances",
-        "uk": "Сидить → Обертається → Танцює",
-        "zh": "坐着 → 转身 → 跳舞",
-        "de": "Sitzt → Dreht sich → Tanzt"
+        "ru": "Моргает → Машет → 5-шаг танец",
+        "en": "Blinks → Waves → 5-step dance",
+        "uk": "Моргає → Махає → 5-крок танець",
+        "zh": "眨眼 → 挥手 → 五步舞",
+        "de": "Blinzelt → Winkt → 5-Schritt-Tanz"
       },
       "category": "character",
       "badge": "HIT",
       "accentHex": "#38BDF8",
       "downloadPath": "buttons/groove_buddy.zip",
-      "sizeBytes": 1372562,
-      "sha256": "7f96b231150d5e0ed6e8e9b8ed5e6d4a1b45c04c144350457abaca470fdf5680"
-    },
-    {
-      "id": "cyber_duck",
-      "title": {
-        "ru": "Кибер-Утка",
-        "en": "Cyber Duck",
-        "uk": "Кібер-Качка",
-        "zh": "赛博小鸭",
-        "de": "Cyber-Ente"
-      },
-      "subtitle": {
-        "ru": "Дремлет → Машет → В очках",
-        "en": "Chills → Flaps → Sunglasses",
-        "uk": "Дрімає → Махає → В окулярах",
-        "zh": "发呆 → 扑腾 → 墨镜舞",
-        "de": "Chillt → Flattert → Sonnenbrille"
-      },
-      "category": "character",
-      "badge": "TG",
-      "accentHex": "#FACC15",
-      "downloadPath": "buttons/cyber_duck.zip",
-      "sizeBytes": 1360138,
-      "sha256": "4b06e6ef723bd164868f5416cbf720617871d387456fcd36e8a2c31a4a5e5424"
-    },
-    {
-      "id": "astro_cat",
-      "title": {
-        "ru": "Космо-Кот",
-        "en": "Astro Cat",
-        "uk": "Космо-Кіт",
-        "zh": "太空萌猫",
-        "de": "Astro-Katze"
-      },
-      "subtitle": {
-        "ru": "Виляет хвостом → Искры → Пляшет",
-        "en": "Wags tail → Sparks → Grooves",
-        "uk": "Махає хвостом → Іскри → Танцює",
-        "zh": "摇尾巴 → 星光 → 摇摆舞",
-        "de": "Wedelt → Funken → Tanzt"
-      },
-      "category": "character",
-      "badge": "NEW",
-      "accentHex": "#A78BFA",
-      "downloadPath": "buttons/astro_cat.zip",
-      "sizeBytes": 1363400,
-      "sha256": "129ac97d2b2aecad6148f7bebbdb91f9058584d9afb479a02e4bdc55a1099bd3"
+      "sizeBytes": 1400048,
+      "sha256": "30910155b9eb0d6a713509ee6b6e08c5be55e854c928bb24b9cf8082ae5c2dea"
     },
     {
       "id": "chill_capybara",
@@ -77,22 +31,206 @@
         "ru": "Чилл Капибара",
         "en": "Chill Capybara",
         "uk": "Чіл Капібара",
-        "zh": "佛系水豚",
+        "zh": "淡定水豚",
         "de": "Chill-Capybara"
       },
       "subtitle": {
-        "ru": "С мандаринкой → Вертится → В наушниках",
-        "en": "Tangerine → Turns → Headphones",
-        "uk": "З мандаринкою → Крутиться → У навушниках",
-        "zh": "顶橘子 → 转身 → 戴耳机",
-        "de": "Mandarine → Dreht → Kopfhörer"
+        "ru": "Дзен с мандаринкой → Машет → DJ-танец",
+        "en": "Zen tangerine → Waves → DJ dance",
+        "uk": "Дзен з мандаринкою → Махає → DJ-танець",
+        "zh": "橘子禅意 → 挥手 → DJ热舞",
+        "de": "Zen-Mandarine → Winkt → DJ-Tanz"
       },
       "category": "character",
       "badge": "MEME",
-      "accentHex": "#F97316",
+      "accentHex": "#FB923C",
       "downloadPath": "buttons/chill_capybara.zip",
-      "sizeBytes": 1379044,
-      "sha256": "f5997dc4f0b60b47504ad2ca24757a36fc8be7c0b84468a782eb4702276f6fdd"
+      "sizeBytes": 1378190,
+      "sha256": "ef3425c4894e4065d6810286b420b93b9f6f764ac1a502f1479d10b82c6d721d"
+    },
+    {
+      "id": "shiba_vibe",
+      "title": {
+        "ru": "Сиба-Ину Вайб",
+        "en": "Shiba Vibe",
+        "uk": "Сіба-Іну Вайб",
+        "zh": "柴犬律动",
+        "de": "Shiba-Vibe"
+      },
+      "subtitle": {
+        "ru": "Дремлет → Машет лапкой → Танец в очках",
+        "en": "Naps → Waves paw → Shades dance",
+        "uk": "Дрімає → Махає лапкою → Танець в окулярах",
+        "zh": "打盹 → 招手 → 墨镜热舞",
+        "de": "Döst → Winkt → Sonnenbrillen-Tanz"
+      },
+      "category": "character",
+      "badge": "NEW",
+      "accentHex": "#F59E0B",
+      "downloadPath": "buttons/shiba_vibe.zip",
+      "sizeBytes": 1429626,
+      "sha256": "b1d91dc68105a5d63f5967294df8f342608e4ca0274cdc8aa0c478c85f185157"
+    },
+    {
+      "id": "space_astronaut",
+      "title": {
+        "ru": "Космонавт",
+        "en": "Astro Walker",
+        "uk": "Космонавт",
+        "zh": "太空宇航员",
+        "de": "Raumfahrer"
+      },
+      "subtitle": {
+        "ru": "Невесомость → Джетпак → Лунный танец",
+        "en": "Zero-G → Jetpack → Moonwalk",
+        "uk": "Невагомість → Джетпак → Місячний танець",
+        "zh": "失重 → 喷气背包 → 太空步",
+        "de": "Schwerelos → Jetpack → Moonwalk"
+      },
+      "category": "character",
+      "badge": "SPACE",
+      "accentHex": "#38BDF8",
+      "downloadPath": "buttons/space_astronaut.zip",
+      "sizeBytes": 1505804,
+      "sha256": "83a11a5725366f23bdc5696230ca216ec0fc6152f464b1eae3facec517464ffd"
+    },
+    {
+      "id": "red_panda",
+      "title": {
+        "ru": "Красная Панда",
+        "en": "Red Panda",
+        "uk": "Червона Панда",
+        "zh": "小熊猫",
+        "de": "Roter Panda"
+      },
+      "subtitle": {
+        "ru": "Обняла хвост → Оглянулась → Пляшет",
+        "en": "Hugs tail → Perks up → Dances",
+        "uk": "Обійняла хвіст → Озирнулась → Танцює",
+        "zh": "抱尾巴 → 回头 → 欢快跳舞",
+        "de": "Kuschelt → Schaut auf → Tanzt"
+      },
+      "category": "character",
+      "badge": "CUTE",
+      "accentHex": "#F97316",
+      "downloadPath": "buttons/red_panda.zip",
+      "sizeBytes": 1442388,
+      "sha256": "5ed930dbc191f579ef2527316944fb33625dadacf12cd21b92855fdbb99d3dd7"
+    },
+    {
+      "id": "axolotl_glow",
+      "title": {
+        "ru": "Аксолотль",
+        "en": "Glow Axolotl",
+        "uk": "Аксолотль",
+        "zh": "粉萌六角恐龙",
+        "de": "Axolotl"
+      },
+      "subtitle": {
+        "ru": "Моргает → Приветствует → Весёлый танец",
+        "en": "Blinks → Waves → Joyful dance",
+        "uk": "Моргає → Вітає → Веселий танець",
+        "zh": "眨眼 → 打招呼 → 欢乐舞",
+        "de": "Blinzelt → Winkt → Freudentanz"
+      },
+      "category": "character",
+      "badge": "CUTE",
+      "accentHex": "#F472B6",
+      "downloadPath": "buttons/axolotl_glow.zip",
+      "sizeBytes": 1508976,
+      "sha256": "8063a8f5212fc9da88589355a4350618f648e006b5b06ef00f914778b4971e11"
+    },
+    {
+      "id": "pixel_ghost",
+      "title": {
+        "ru": "Неон-Призрак",
+        "en": "Glass Ghost",
+        "uk": "Неон-Привид",
+        "zh": "琉璃小幽灵",
+        "de": "Neon-Geist"
+      },
+      "subtitle": {
+        "ru": "Парит с нимбом → Кружится → Диско-танец",
+        "en": "Floats → Twirls → Halo dance",
+        "uk": "Ширяє з німбом → Крутиться → Диско-танець",
+        "zh": "光环漂浮 → 旋转 → 迪斯科舞",
+        "de": "Schwebt → Dreht → Disco-Tanz"
+      },
+      "category": "character",
+      "badge": "GLOW",
+      "accentHex": "#C084FC",
+      "downloadPath": "buttons/pixel_ghost.zip",
+      "sizeBytes": 1243944,
+      "sha256": "5d01e6a513db03bd32a550fbadde54e5ed76d00dd2e91a371b47f0c403a7afcb"
+    },
+    {
+      "id": "crystal_dragon",
+      "title": {
+        "ru": "Кристал-Дракон",
+        "en": "Crystal Dragon",
+        "uk": "Кристал-Дракон",
+        "zh": "水晶小龙",
+        "de": "Kristall-Drache"
+      },
+      "subtitle": {
+        "ru": "Сложил крылья → Расправил → Полёт-танец",
+        "en": "Naps → Spreads wings → Flight dance",
+        "uk": "Склав крила → Розправив → Політ-танець",
+        "zh": "收翼小憩 → 展翅 → 飞舞",
+        "de": "Schläft → Flügel auf → Flugtanz"
+      },
+      "category": "character",
+      "badge": "EPIC",
+      "accentHex": "#818CF8",
+      "downloadPath": "buttons/crystal_dragon.zip",
+      "sizeBytes": 1667772,
+      "sha256": "450468d88d203b70b00d8a9baf83dd9400b0b7022fa1e196dbdda7d19f80674d"
+    },
+    {
+      "id": "cyber_duck",
+      "title": {
+        "ru": "Кибер-Утка",
+        "en": "Cyber Duck",
+        "uk": "Кібер-Качка",
+        "zh": "赛博鸭",
+        "de": "Cyber-Ente"
+      },
+      "subtitle": {
+        "ru": "Дремлет → Машет → Танец в очках",
+        "en": "Chills → Flaps → Sunglasses dance",
+        "uk": "Дрімає → Махає → В окулярах",
+        "zh": "打盹 → 挥翅 → 墨镜热舞",
+        "de": "Döst → Winkt → Sonnenbrille"
+      },
+      "category": "character",
+      "badge": "TG",
+      "accentHex": "#FACC15",
+      "downloadPath": "buttons/cyber_duck.zip",
+      "sizeBytes": 1187018,
+      "sha256": "aed35fb2c2d9d03821cbfebbdc4c4191dec4190bb3218c11773158fa1928a26d"
+    },
+    {
+      "id": "astro_cat",
+      "title": {
+        "ru": "Космо-Кот",
+        "en": "Astro Cat",
+        "uk": "Космо-Кіт",
+        "zh": "太空猫",
+        "de": "Astro-Katze"
+      },
+      "subtitle": {
+        "ru": "Мурчит → Тянет лапку → Пляшет",
+        "en": "Purrs → Reaches paw → Grooves",
+        "uk": "Муркоче → Тягне лапку → Танцює",
+        "zh": "呼噜 → 伸爪 → 跳舞",
+        "de": "Schnurrt → Winkt → Tanzt"
+      },
+      "category": "character",
+      "badge": "CUTE",
+      "accentHex": "#A855F7",
+      "downloadPath": "buttons/astro_cat.zip",
+      "sizeBytes": 1231374,
+      "sha256": "be4a3427f881412afea1c6f342ead0c3616e1c46d68b445f49a59c565c38a06e"
     },
     {
       "id": "cozy_frog",
@@ -100,22 +238,22 @@
         "ru": "Король-Лягуш",
         "en": "Cozy Frog",
         "uk": "Король-Жабка",
-        "zh": "皇冠青蛙",
+        "zh": "青蛙国王",
         "de": "Froschkönig"
       },
       "subtitle": {
-        "ru": "Моргает → Прыгает → В короне",
-        "en": "Blinks → Hops → Crown dance",
-        "uk": "Моргає → Стрибає → У короні",
-        "zh": "眨眼 → 跳跃 → 皇冠舞",
-        "de": "Blinzelt → Hüpft → Krönung"
+        "ru": "Дремлет → Прыгает → В золотой короне",
+        "en": "Chills → Hops → Crown dance",
+        "uk": "Дрімає → Стрибає → У короні",
+        "zh": "小憩 → 跳跃 → 皇冠舞",
+        "de": "Ruht → Hüpft → Kronentanz"
       },
       "category": "character",
-      "badge": "CUTE",
-      "accentHex": "#22C55E",
+      "badge": "KING",
+      "accentHex": "#34D399",
       "downloadPath": "buttons/cozy_frog.zip",
-      "sizeBytes": 1422782,
-      "sha256": "e9a8a5ad685d92b15946533666316a3497d8ed9f1e2ed642506b8155045e0694"
+      "sizeBytes": 1590012,
+      "sha256": "404d7a6bef18f8e1fa75eeb72c076b02cd5f0d7aa169510d79b0f23c8c2b5569"
     },
     {
       "id": "bleep_bot",
@@ -127,18 +265,18 @@
         "de": "Neon-Bot"
       },
       "subtitle": {
-        "ru": "Спит → Радар → Танец-сигнал",
-        "en": "Idle LED → Radar → Party",
-        "uk": "Спить → Радар → Вечірка",
-        "zh": "待机 → 雷达扫描 → 派对",
+        "ru": "Спит → Радар → Реактивный танец",
+        "en": "Idle LED → Radar → Thruster dance",
+        "uk": "Спить → Радар → Реактивний танець",
+        "zh": "待机 → 雷达 → 喷射舞",
         "de": "Standby → Radar → Party"
       },
       "category": "character",
       "badge": "TECH",
-      "accentHex": "#00E5FF",
+      "accentHex": "#22D3EE",
       "downloadPath": "buttons/bleep_bot.zip",
-      "sizeBytes": 1519004,
-      "sha256": "c8eac6a365e88393b3ab0294296fb5767439c3bf2f8590767ec0c750d6602779"
+      "sizeBytes": 1527414,
+      "sha256": "c6e1a1251812ffd110b8162a53c035b9f7a8511616ffe629a6be84becd83969a"
     },
     {
       "id": "neon_slime",
@@ -147,21 +285,21 @@
         "en": "Neon Slime",
         "uk": "Космо-Слайм",
         "zh": "星云史莱姆",
-        "de": "Neon-Slime"
+        "de": "Neon-Schleim"
       },
       "subtitle": {
         "ru": "Дышит → Вихрь → Звёздный прыжок",
-        "en": "Breathes → Swirl → Star bounce",
-        "uk": "Дихає → Вихор → Зоряний стрибок",
-        "zh": "呼吸 → 旋涡 → 星光跳",
-        "de": "Atmet → Wirbel → Sternsprung"
+        "en": "Breathes → Swirls → Star hop",
+        "uk": "Дихає → Вихор → Зірковий стрибок",
+        "zh": "呼吸 → 旋转 → 星跃",
+        "de": "Atmet → Wirbelt → Sternsprung"
       },
       "category": "character",
       "badge": "GLOW",
-      "accentHex": "#00D084",
+      "accentHex": "#10B981",
       "downloadPath": "buttons/neon_slime.zip",
-      "sizeBytes": 1233826,
-      "sha256": "395b1133f7130926d297522b56d5c144b3f6b2c68baf7450e7738eecfa0c4b88"
+      "sizeBytes": 1124892,
+      "sha256": "7629aa6155a84db1b66b59e8ad1609252a39f3129636c7a0cadaf16866e08849"
     },
     {
       "id": "cyber_flame",
@@ -169,22 +307,22 @@
         "ru": "Живое Пламя",
         "en": "Cyber Flame",
         "uk": "Живе Полум'я",
-        "zh": "赛博烈焰",
+        "zh": "赛博火焰",
         "de": "Cyber-Flamme"
       },
       "subtitle": {
-        "ru": "Уголёк → Вихрь → Огненный танец",
-        "en": "Ember → Vortex → Blaze dance",
-        "uk": "Жаринка → Вихор → Танець вогню",
-        "zh": "余烬 → 旋涡 → 舞动火焰",
-        "de": "Glut → Wirbel → Flammentanz"
+        "ru": "Уголёк → Вспышка → Огненный танец",
+        "en": "Ember → Flare → Blaze dance",
+        "uk": "Вуглик → Спалах → Вогняний танець",
+        "zh": "微火 → 燃起 → 火焰舞",
+        "de": "Glut → Flamme → Feuertanz"
       },
       "category": "character",
       "badge": "HOT",
-      "accentHex": "#FF6B35",
+      "accentHex": "#F97316",
       "downloadPath": "buttons/cyber_flame.zip",
-      "sizeBytes": 1372302,
-      "sha256": "8b2f7766ba5c4082c45d6f60fbcc3b5bdc509e297d679c595e80f8d631951c23"
+      "sizeBytes": 1209336,
+      "sha256": "d4d60377de8d25378f57297732ec984d749ef4ed815d671aa5be1e8fbd3ae8ad"
     }
   ],
   "themes": [
